@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { createClient } from '@supabase/supabase-js';
+import { APP_DB_SCHEMA } from '@/lib/supabase/config';
 
 const BASE = process.env.NEXT_PUBLIC_APP_URL ?? 'https://matchpoint.ai';
 const LOCALES = ['es', 'en', 'de'];
@@ -28,7 +29,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
+      { db: { schema: APP_DB_SCHEMA }, auth: { autoRefreshToken: false, persistSession: false } }
     );
     const { data: jobs } = await supabase
       .from('jobs')

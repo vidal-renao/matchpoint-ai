@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { APP_DB_SCHEMA } from '@/lib/supabase/config';
 
 // Next.js 16 renamed `middleware` to `proxy` (src/middleware.ts → src/proxy.ts).
 // Responsibilities: refresh the Supabase session cookie and gate protected routes.
@@ -20,6 +21,7 @@ export async function proxy(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      db: { schema: APP_DB_SCHEMA },
       cookies: {
         getAll() { return request.cookies.getAll(); },
         setAll(cookiesToSet) {
