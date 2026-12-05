@@ -98,14 +98,14 @@ vi.mock('@/lib/supabase/service', () => {
   };
 });
 
-const sendEmail = vi.fn(async () => undefined);
-vi.mock('@/lib/email/resend', () => ({ sendHighScoreMatchEmail: (...a: unknown[]) => sendEmail(...a) }));
+const sendEmail = vi.fn(async (_payload: Record<string, unknown>) => undefined);
+vi.mock('@/lib/email/resend', () => ({ sendHighScoreMatchEmail: (p: Record<string, unknown>) => sendEmail(p) }));
 
-const sendWhatsApp = vi.fn(async () => undefined);
-vi.mock('@/lib/notifications/whatsapp', () => ({ sendAdminWhatsAppAlert: (...a: unknown[]) => sendWhatsApp(...a) }));
+const sendWhatsApp = vi.fn(async (_payload: Record<string, unknown>) => undefined);
+vi.mock('@/lib/notifications/whatsapp', () => ({ sendAdminWhatsAppAlert: (p: Record<string, unknown>) => sendWhatsApp(p) }));
 
-const recordAudit = vi.fn(async () => undefined);
-vi.mock('@/lib/audit/events', () => ({ recordAuditEvent: (...a: unknown[]) => recordAudit(...a) }));
+const recordAudit = vi.fn(async (_event: Record<string, unknown>) => undefined);
+vi.mock('@/lib/audit/events', () => ({ recordAuditEvent: (e: Record<string, unknown>) => recordAudit(e) }));
 
 import { runMatchingForCandidate } from '@/lib/matching/engine';
 

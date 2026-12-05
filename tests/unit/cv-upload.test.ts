@@ -102,7 +102,9 @@ const VALID_EXTRACTION = {
 
 function form(bytes: Uint8Array, name = 'cv.pdf', type = 'application/pdf', extra: Record<string, string> = {}) {
   const fd = new FormData();
-  fd.set('cv', new File([bytes], name, { type }));
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  fd.set('cv', new File([copy], name, { type }));
   for (const [k, v] of Object.entries(extra)) fd.set(k, v);
   return fd;
 }
