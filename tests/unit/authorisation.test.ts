@@ -6,7 +6,7 @@ type Row = Record<string, unknown>;
 type Db = Record<string, Row[]>;
 
 const state = vi.hoisted(() => ({
-  session: null as { id: string; email: string } | null,
+  session: null as { id: string; email: string; email_confirmed_at?: string | null } | null,
   db: {} as Record<string, Record<string, unknown>[]>,
   accessed: [] as string[],
   order: [] as string[],
@@ -102,7 +102,7 @@ import { getAdminUser } from '@/lib/auth/admin';
 
 const ME = { id: 'a0000001-0000-4000-a000-000000000001', email: 'candidate@example.test' };
 const OTHER = { id: 'a0000002-0000-4000-a000-000000000002', email: 'other@example.test' };
-const ADMIN = { id: 'a0000009-0000-4000-a000-000000000009', email: 'Admin@Example.test' };
+const ADMIN = { id: 'a0000009-0000-4000-a000-000000000009', email: 'Admin@Example.test', email_confirmed_at: '2026-01-01T00:00:00Z' };
 const RECRUITER = { id: 'a0000003-0000-4000-a000-000000000003', email: 'rec@example.test' };
 const VIEWER = { id: 'a0000004-0000-4000-a000-000000000004', email: 'view@example.test' };
 const AGENCY_A = 'a6e00001-0000-4000-a000-00000000000a';
@@ -262,6 +262,18 @@ describe('EARS-AUTHZ-002 admin allow-list fails closed', () => {
   it('denies a session without any user', async () => {
     state.session = null;
     expect(await getAdminUser()).toBeNull();
+  });
+
+  it('denies an allow-listed email that is not confirmed (audit A-08)', async () => {
+    state.session = { ...ADMIN, email_confirmed_at: null };
+    expect(await getAdminUser()).toBeNull();
+    state.session = { id: ADMIN.id, email: ADMIN.email };
+    expect(await getAdminUser()).toBeNull();
+  });
+
+  it('allows an allow-listed email once it is confirmed (audit A-08)', async () => {
+    state.session = { ...ADMIN, email_confirmed_at: '2026-02-02T10:00:00Z' };
+    expect((await getAdminUser())?.id).toBe(ADMIN.id);
   });
 
   it('getEliteCandidates refuses non-admins without reading candidates', async () => {

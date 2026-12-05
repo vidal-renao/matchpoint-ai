@@ -11,6 +11,8 @@ import { createClient } from '@/lib/supabase/server';
 export interface SessionUser {
   id: string;
   email: string | null;
+  /** ISO timestamp of email confirmation; null when unconfirmed. */
+  email_confirmed_at: string | null;
 }
 
 export async function getSessionUser(): Promise<SessionUser | null> {
@@ -19,7 +21,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     // getUser() validates the JWT with Supabase Auth (getSession() does not).
     const { data: { user }, error } = await supabase.auth.getUser();
     if (error || !user) return null;
-    return { id: user.id, email: user.email ?? null };
+    return { id: user.id, email: user.email ?? null, email_confirmed_at: user.email_confirmed_at ?? null };
   } catch {
     return null;
   }

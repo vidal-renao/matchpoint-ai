@@ -26,9 +26,11 @@ export function isAdminEmail(
   return parseAdminEmails(rawAllowList).has(email.trim().toLowerCase());
 }
 
-/** Returns the session user only when they are on the admin allow-list. */
+/** Returns the session user only when on the admin allow-list with a confirmed email. */
 export async function getAdminUser(): Promise<SessionUser | null> {
   const user = await getSessionUser();
   if (!user) return null;
+  // An unconfirmed address proves nothing: anyone could sign up with an admin's email.
+  if (!user.email_confirmed_at) return null;
   return isAdminEmail(user.email) ? user : null;
 }
