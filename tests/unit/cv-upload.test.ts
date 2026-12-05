@@ -261,12 +261,10 @@ describe('EARS-UP-001 CV upload — extraction, audit and matching', () => {
 });
 
 describe('A-03 quota counts attempts, not only successes', () => {
-  it('counts both cv.uploaded and cv.upload_attempted in the quota query', async () => {
+  it('counts only cv.upload_attempted in the quota, so a successful upload consumes one unit', async () => {
     await uploadAndExtractCv(form(PDF_BYTES));
-    expect(state.quotaIn).toHaveLength(1);
-    expect(state.quotaIn[0].column).toBe('action');
-    expect(state.quotaIn[0].values).toEqual(expect.arrayContaining(['cv.uploaded', 'cv.upload_attempted']));
-    expect(state.quotaEq.some((e) => e.column === 'action')).toBe(false);
+    expect(state.quotaEq.some((e) => e.column === 'action' && e.value === 'cv.upload_attempted')).toBe(true);
+    expect(state.quotaIn).toHaveLength(0);
   });
 
   it('records cv.upload_attempted even when extraction fails', async () => {

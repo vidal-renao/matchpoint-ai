@@ -61,14 +61,14 @@ export async function uploadAndExtractCv(formData: FormData): Promise<UploadCvRe
   // written after it are not atomic. Concurrent requests can all read a count
   // below the limit and exceed it (TOCTOU). Fixing it needs a lock or an
   // atomic counter and is deferred to an owner decision.
-  // Note: a successful upload writes both cv.upload_attempted and cv.uploaded,
-  // so it consumes two units of MAX_UPLOADS_PER_DAY.
+  // Every attempt is recorded before the model is called, and every successful
+  // upload also has an attempt. Counting attempts alone keeps one unit per upload.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count, error: quotaErr } = await supabase
     .from('audit_events')
     .select('id', { count: 'exact', head: true })
     .eq('actor_id', user.id)
-    .in('action', ['cv.uploaded', 'cv.upload_attempted'])
+    .eq('action', 'cv.upload_attempted')
     .gte('created_at', since);
   if (quotaErr) {
     console.error('[uploadAndExtractCv] quota check:', quotaErr.message);
