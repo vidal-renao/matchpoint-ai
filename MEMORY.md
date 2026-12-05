@@ -19,7 +19,7 @@
 | 2026-12-05 | `98759a1` | T3 motor de matching con dobles. |
 | 2026-12-05 | `8fa791b` | T4 subida de CV con dobles. |
 | 2026-12-05 | `f9c4f66` | T5 autorización de acciones con dobles. Corrige tipos de T3/T4. |
-| 2026-12-05 | T6 (commit de docs de esta entrada) | `docs/qa/PHASE-1-QA.md`, CHANGELOG, MEMORY. |
+| 2026-12-05 | `896ae5c` | `docs/qa/PHASE-1-QA.md`, CHANGELOG, MEMORY. |
 
 Verificación global al cierre de T5: `npx vitest run` 143/143; `npm run test:db` 19/19; `npx tsc --noEmit` exit 0; `npm run build` exit 0. Siete mutaciones detectadas y revertidas.
 
@@ -42,7 +42,6 @@ Comandos de referencia:
 - P-05: retención de filas anónimas heredadas.
 - P-06: base jurídica nDSG para compartir datos con agencias. No se declara cumplimiento.
 - P-07: coste de re-ejecución del matching.
-- Aprobación de spec y plan (ver arriba).
 
 ## Siguiente paso
 1. Decidir si se aplica la migración 007 a Supabase (P-01), con revisión de `user_id IS NULL`.
