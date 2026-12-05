@@ -43,21 +43,30 @@ In the Supabase SQL Editor, run each file in order:
 ```
 sql/001_initial_schema.sql
 sql/002_applications.sql
+sql/003_seed_jobs_multisector.sql   # optional demo data
 sql/004_indeed_jobs.sql
 sql/005_agencies.sql
+sql/006_fix_schema.sql
+sql/007_security_hardening.sql      # RLS tightening, private bucket, audit_events
 ```
 
+Run 007 in a **test project first**. Before running it on a database with data, check
+`select count(*) from candidates where user_id is null;` (see `docs/qa/AUDIT-2026-12-05.md`, P-09).
+
 ### 3. Storage bucket
-The initial schema creates a `cvs` bucket. Verify it exists in **Storage → Buckets**.
+The bucket is `matchpoint-cvs` (created manually; see the comment block in `001_initial_schema.sql`). Verify it exists in **Storage → Buckets**.
 
-Set bucket policy to **private** (the schema handles this).
+Migration 007 sets it to private. Files are stored under `cvs/<user_id>/…` and read only by the server.
 
-### 4. Auth settings
+### 4. Admin access
+Set `ADMIN_EMAILS` to the comma-separated list of administrator accounts. **If it is empty, nobody can open `/admin`** (fail-closed by design).
+
+### 5. Auth settings
 In **Authentication → URL Configuration**:
 - Site URL: `https://your-domain.com`
 - Redirect URLs: `https://your-domain.com/**`
 
-### 5. Email auth
+### 6. Email auth
 In **Authentication → Providers → Email**:
 - Enable email confirmations (recommended for production)
 
@@ -86,8 +95,8 @@ Update `NEXT_PUBLIC_APP_URL` in environment variables to your production domain.
 - Enable connection pooling (PgBouncer) in Supabase settings
 
 ### When you hit Vercel function timeouts
-- Claude matching runs per-job — with 50+ jobs it may approach the 30s Vercel limit
-- Solution: move `runMatchingForCandidate` to a background job (Trigger.dev, Inngest, or Supabase Edge Functions)
+- Matching analyses up to 50 jobs (4 in parallel) after the upload response. Large job counts may exceed the platform's function duration limit.
+- Solution: move the engine (`src/lib/matching/engine.ts`) to a background queue (Inngest, Trigger.dev or a Supabase Edge Function). See audit item P-05.
 
 ### Multi-agency scale
 - Each agency has isolated data via `agency_id` FK and RLS policies

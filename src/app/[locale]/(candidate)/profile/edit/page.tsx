@@ -3,7 +3,7 @@
 // Route: /[locale]/profile/edit
 // ============================================================================
 
-import { getCandidateByUserId } from '@/lib/actions/candidates';
+import { getCurrentCandidate } from '@/lib/actions/candidates';
 import { createClient } from '@/lib/supabase/server';
 import { Header } from '@/components/layout/Header';
 import { ProfileEditorWrapper } from '@/components/candidates/ProfileEditorWrapper';
@@ -23,7 +23,7 @@ export default async function ProfileEditPage({ params }: Props) {
 
   if (!user) redirect(`/${locale}/login`);
 
-  const candidate = await getCandidateByUserId(user.id);
+  const candidate = await getCurrentCandidate();
   if (!candidate) redirect(`/${locale}/upload`);
 
   return (

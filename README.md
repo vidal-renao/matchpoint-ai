@@ -153,7 +153,7 @@ For each active job in the database:
 
 ### Prerequisites
 
-- Node.js ≥ 18
+- Node.js ≥ 20.9 (required by Next.js 16)
 - A [Supabase](https://supabase.com) project (free tier works)
 - An [Anthropic](https://console.anthropic.com) API key
 - (Optional) [Resend](https://resend.com) for email notifications
@@ -202,15 +202,21 @@ ADMIN_EMAILS=admin@yourdomain.com
 NEXT_PUBLIC_ADMIN_EMAILS=admin@yourdomain.com
 ```
 
+> `ADMIN_EMAILS` is fail-closed: if it is empty, nobody can open `/admin`.
+
 ### 3. Database setup
 
 Run the SQL migration files **in order** in your Supabase SQL Editor:
 
 ```bash
-sql/001_initial_schema.sql    # Core tables, RLS policies, storage bucket
-sql/002_applications.sql      # Applications pipeline + notification_log
-sql/004_indeed_jobs.sql       # Real Swiss market jobs + apply_url column
-sql/005_agencies.sql          # Multi-tenant agency workspaces
+sql/001_initial_schema.sql       # Core tables, RLS policies, storage bucket
+sql/002_applications.sql         # Applications pipeline + notification_log
+sql/004_indeed_jobs.sql          # Real Swiss market jobs + apply_url column
+sql/005_agencies.sql             # Multi-tenant agency workspaces
+sql/006_fix_schema.sql           # Schema fixes (match_id, salary_period)
+sql/007_security_hardening.sql   # RLS tightening, private CV bucket, audit_events
+
+# Optional demo data: sql/003_seed_jobs_multisector.sql
 ```
 
 ### 4. Run locally
@@ -253,6 +259,7 @@ matchpoint-ai/
 │   │   │   ├── admin.ts              # Elite candidate queries
 │   │   │   ├── profile.ts            # Profile edit + AI enhance
 │   │   │   └── agency.ts             # Multi-tenant agency actions
+│   │   ├── auth/ · matching/ · ai/ · audit/ · validations/ · security/
 │   │   ├── constants/jobs.ts         # SECTORS (plain module, no 'use server')
 │   │   ├── email/resend.ts           # Resend email service
 │   │   ├── notifications/whatsapp.ts # Twilio WhatsApp service
@@ -313,6 +320,9 @@ matchpoint-ai/
 
 ## Scope & data handling
 
+Security review and open items: [docs/qa/AUDIT-2026-12-05.md](docs/qa/AUDIT-2026-12-05.md). Authorisation model: [docs/adr/0001-authorization-model.md](docs/adr/0001-authorization-model.md).
+
+
 This prototype explores candidate-visible match explanations and recruiter workflows. No competitor comparison, measured workload reduction or legal compliance certification is claimed.
 
 The project documents access-control and deletion-related mechanisms. Soft deletion alone is not evidence of complete data erasure. Review provider configuration, retention and operational controls before using real candidate data.
@@ -325,6 +335,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). All PRs must pass:
 
 ```bash
 npx tsc --noEmit   # TypeScript — zero errors
+npm test           # Unit tests (Vitest)
 npm run build      # Next.js build — must succeed
 ```
 

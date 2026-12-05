@@ -3,23 +3,15 @@
 // ============================================================================
 // MatchPoint AI — Admin / Recruiter Dashboard Actions
 // src/lib/actions/admin.ts
+//
+// Every action requires an admin session (fail-closed allow-list).
 // ============================================================================
 
-import { createClient } from '@supabase/supabase-js';
-import type { ApplicationStage, Candidate, Job, Match, Application } from '@/types/database';
-
-function getSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error('Missing Supabase env vars');
-  return createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+import { getServiceClient } from '@/lib/supabase/service';
+import { getAdminUser } from '@/lib/auth/admin';
+import { recordAuditEvent } from '@/lib/audit/events';
+import { uuidSchema } from '@/lib/validations/common';
+import type { Candidate, Job, Match, Application } from '@/types/database';
 
 export interface EliteEntry {
   match: Match;
@@ -40,109 +32,96 @@ export interface ListJobsForAdminResult {
   error?: string;
 }
 
-// ---------------------------------------------------------------------------
-// getEliteCandidates — matches ≥ minScore, optionally filtered by jobId
-// ---------------------------------------------------------------------------
+const ADMIN_ONLY = 'Not authorised.';
 
-export async function getEliteCandidates(opts: {
-  jobId?: string;
-  minScore?: number;
-} = {}): Promise<GetEliteCandidatesResult> {
-  const { jobId, minScore = 90 } = opts;
+export async function getEliteCandidates(
+  opts: { jobId?: string; minScore?: number } = {}
+): Promise<GetEliteCandidatesResult> {
+  const admin = await getAdminUser();
+  if (!admin) return { success: false, error: ADMIN_ONLY };
+
+  const minScore = Math.min(100, Math.max(0, Math.round(opts.minScore ?? 90)));
+  let jobId: string | undefined;
+  if (opts.jobId !== undefined) {
+    const parsed = uuidSchema.safeParse(opts.jobId);
+    if (!parsed.success) return { success: false, error: 'Invalid job filter.' };
+    jobId = parsed.data;
+  }
 
   try {
-    const supabase = getSupabase();
+    const supabase = getServiceClient();
 
-    // 1. Fetch high-score matches with candidate and job data
     let query = supabase
       .from('matches')
-      .select(`
-        *,
-        candidate:candidates(*),
-        job:jobs(*)
-      `)
+      .select('*, candidate:candidates(*), job:jobs(*)')
       .gte('overall_score', minScore)
-      .is('candidates.deleted_at', null)
       .order('overall_score', { ascending: false })
       .limit(100);
-
-    if (jobId) {
-      query = query.eq('job_id', jobId);
-    }
+    if (jobId) query = query.eq('job_id', jobId);
 
     const { data: matchRows, error: matchError } = await query;
-
     if (matchError) {
-      console.error('[getEliteCandidates] matches query', matchError);
-      return { success: false, error: matchError.message };
+      console.error('[getEliteCandidates]', matchError.message);
+      return { success: false, error: 'Could not load candidates.' };
     }
 
-    if (!matchRows || matchRows.length === 0) {
-      return { success: true, entries: [] };
-    }
+    type Row = Match & { candidate: Candidate | null; job: Job | null };
+    const rows = ((matchRows ?? []) as Row[]).filter(
+      (r) => r.candidate && r.job && r.candidate.deleted_at == null
+    );
 
-    // 2. Fetch corresponding applications (candidate_id × job_id pairs)
-    const pairs = matchRows.map((r) => ({
-      candidateId: (r.candidate as Candidate).id,
-      jobId: (r.job as Job).id,
-    }));
-
-    // Fetch all applications for these candidate_ids (service role, no RLS)
-    const candidateIds = [...new Set(pairs.map((p) => p.candidateId))];
-    const { data: appRows } = await supabase
-      .from('applications')
-      .select('*')
-      .in('candidate_id', candidateIds);
+    const candidateIds = [...new Set(rows.map((r) => (r.candidate as Candidate).id))];
+    const { data: appRows } = candidateIds.length
+      ? await supabase.from('applications').select('*').in('candidate_id', candidateIds)
+      : { data: [] as Application[] };
 
     const appMap = new Map<string, Application>();
-    for (const app of appRows ?? []) {
-      appMap.set(`${app.candidate_id}::${app.job_id}`, app as Application);
+    for (const app of (appRows ?? []) as Application[]) {
+      appMap.set(`${app.candidate_id}::${app.job_id}`, app);
     }
 
-    // 3. Merge
-    const entries: EliteEntry[] = matchRows
-      .filter((r) => r.candidate && r.job) // skip rows with deleted candidates
-      .map((r) => {
-        const candidate = r.candidate as Candidate;
-        const job = r.job as Job;
-        const { candidate: _c, job: _j, ...matchOnly } = r;
-        return {
-          match: matchOnly as Match,
-          candidate,
-          job,
-          application: appMap.get(`${candidate.id}::${job.id}`) ?? null,
-        };
-      });
+    const entries: EliteEntry[] = rows.map((r) => {
+      const { candidate, job, ...matchOnly } = r;
+      const c = candidate as Candidate;
+      const j = job as Job;
+      return {
+        match: matchOnly as Match,
+        candidate: c,
+        job: j,
+        application: appMap.get(`${c.id}::${j.id}`) ?? null,
+      };
+    });
+
+    await recordAuditEvent({
+      actorId: admin.id,
+      action: 'admin.elite_list_viewed',
+      entityType: 'matches',
+      entityId: null,
+      metadata: { min_score: minScore, job_filter: jobId ?? null, rows: entries.length },
+    });
 
     return { success: true, entries };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return { success: false, error: message };
+    console.error('[getEliteCandidates]', err instanceof Error ? err.message : err);
+    return { success: false, error: 'Could not load candidates.' };
   }
 }
 
-// ---------------------------------------------------------------------------
-// listJobsForAdmin — all active jobs for the filter dropdown
-// ---------------------------------------------------------------------------
-
 export async function listJobsForAdmin(): Promise<ListJobsForAdminResult> {
-  try {
-    const supabase = getSupabase();
-    const { data, error } = await supabase
-      .from('jobs')
-      .select('id, title, company')
-      .eq('status', 'active')
-      .is('deleted_at', null)
-      .order('title', { ascending: true });
+  const admin = await getAdminUser();
+  if (!admin) return { success: false, error: ADMIN_ONLY };
 
-    if (error) {
-      console.error('[listJobsForAdmin]', error);
-      return { success: false, error: error.message };
-    }
+  const { data, error } = await getServiceClient()
+    .from('jobs')
+    .select('id, title, company')
+    .eq('status', 'active')
+    .is('deleted_at', null)
+    .order('title', { ascending: true });
 
-    return { success: true, jobs: (data ?? []) as Pick<Job, 'id' | 'title' | 'company'>[] };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return { success: false, error: message };
+  if (error) {
+    console.error('[listJobsForAdmin]', error.message);
+    return { success: false, error: 'Could not load jobs.' };
   }
+
+  return { success: true, jobs: (data ?? []) as Pick<Job, 'id' | 'title' | 'company'>[] };
 }

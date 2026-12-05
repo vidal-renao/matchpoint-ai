@@ -17,7 +17,6 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslations, type Locale } from '@/lib/i18n';
 import { uploadAndExtractCv, type UploadCvResult } from '@/lib/actions/candidates';
-import { triggerMatchingIfReady } from '@/lib/actions/matching';
 import { AnalysisStatusWrapper } from './AnalysisStatusWrapper';
 import { cn } from '@/lib/utils';
 
@@ -98,8 +97,7 @@ export function CvUploadForm({ locale = 'es', onSuccess }: CvUploadFormProps) {
             setResult(res);
             setPhase('success');
             onSuccess?.(res);
-            // Fire-and-forget: trigger matching pipeline
-            triggerMatchingIfReady(res.candidateId, 'review_needed').catch(() => {});
+            // Matching is started server-side after the upload response (see uploadAndExtractCv).
           } else {
             setErrorMsg(res.error ?? t('upload.error'));
             setPhase('error');
@@ -200,7 +198,7 @@ export function CvUploadForm({ locale = 'es', onSuccess }: CvUploadFormProps) {
                 <button onClick={handleReset} className="flex-1 py-3 rounded-[var(--radius-sm)] border border-border text-text-muted text-sm hover:text-text hover:border-text-dim transition-all">
                   {t('upload.tryAgain')}
                 </button>
-                <a href={`/${locale}/matches?id=${result.candidateId}`}
+                <a href={`/${locale}/matches`}
                   className="flex-1 py-3 rounded-[var(--radius-sm)] bg-accent text-base text-sm font-medium text-center hover:bg-accent-hover transition-all hover:-translate-y-px hover:shadow-[var(--shadow-glow)]">
                   {t('upload.viewProfile')}
                 </a>

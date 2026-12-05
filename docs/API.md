@@ -1,98 +1,81 @@
 # Server Actions Reference
 
-All data mutations in MatchPoint AI use Next.js Server Actions (`'use server'`).
-They run on the server, are type-safe, and require no API route boilerplate.
+All mutations and session-bound reads use Next.js Server Actions (`'use server'`).
+Every action that touches candidate, agency or application data **resolves the caller from the Supabase session** (`getSessionUser()`, `getAdminUser()`, or agency membership). No action accepts a user or candidate id as proof of identity.
+
+See [ADR 0001 — Authorization model](adr/0001-authorization-model.md) for the rules.
 
 ---
 
-## Candidates
+## Candidates — `src/lib/actions/candidates.ts`
 
-### `uploadAndExtractCv(formData: FormData)`
-**File:** `src/lib/actions/candidates.ts`
+### `uploadAndExtractCv(formData: FormData): Promise<UploadCvResult>`
+Requires an authenticated session. Form field: `cv` (PDF, PNG, JPEG or WebP, ≤ 10 MB).
 
-Uploads a CV file to Supabase Storage and runs the two-phase Claude extraction pipeline.
+1. Detects the real file type from magic bytes (the declared MIME type is ignored).
+2. Enforces the daily quota: **5 uploads per account per 24 h** (counted in `audit_events`).
+3. Stores the file at `matchpoint-cvs/cvs/<user_id>/<timestamp>_<name>`.
+4. Extracts name, e-mail, phone and top-3 skills with Claude (schema-validated, one retry).
+5. Writes an audit event `cv.uploaded` (fail-closed).
+6. Schedules the matching run with `after()`. The browser never triggers matching.
 
 ```ts
 const result = await uploadAndExtractCv(formData);
-// result.success — boolean
-// result.candidateId — string (UUID)
-// result.candidate — Candidate object
-// result.error — string | undefined
+// result.success      — boolean
+// result.candidateId  — string | undefined
+// result.extraction   — { full_name, email, phone, top_skills, raw_confidence } | undefined
+// result.error        — generic, user-safe message | undefined
 ```
 
-### `getCandidateByUserId(userId: string)`
-Returns the most recent active candidate for a given auth user.
-
-### `getCandidateById(id: string)`
-Returns a candidate by ID (public — used for profile preview links).
+### `getCurrentCandidate(): Promise<Candidate | null>`
+The signed-in user's most recent non-deleted candidate profile.
 
 ---
 
-## Matching
+## Matching — `src/lib/actions/matching.ts`
 
-### `runMatchingForCandidate(candidateId: string)`
-**File:** `src/lib/actions/matching.ts`
+### `getMatchesForCurrentCandidate(): Promise<GetMatchesResult>`
+Matches of the signed-in candidate, joined with job data, best score first.
 
-Scores the candidate against all active jobs. Fires email + WhatsApp for scores ≥90%.
+> The engine (`runMatchingForCandidate`, `src/lib/matching/engine.ts`) is **not** a Server Action and cannot be called from the browser.
 
-```ts
-const result = await runMatchingForCandidate(candidateId);
-// result.success — boolean
-// result.matchesCreated — number
-// result.error — string | undefined
-```
-
-### `getMatchesForCandidate(candidateId: string)`
-Returns all matches for a candidate, joined with job data, ordered by score descending.
+Engine behaviour (server-side, started by the upload flow):
+- Analyses up to 50 active jobs with bounded concurrency (4).
+- Overall score = `0.40·hard_skills + 0.30·experience + 0.15·culture + 0.15·logistics`, computed in code, not taken from the model.
+- Recommendation from thresholds: ≥80 `strong_match`, ≥65 `good_match`, ≥45 `partial_match`, else `poor_match`.
+- Score ≥ 90: candidate e-mail to the **account** address (not the CV-extracted one), admin WhatsApp alert without candidate contact details, `ready_for_hire` tag. Deduplicated by `notification_log`.
 
 ---
 
-## Jobs
+## Jobs — `src/lib/actions/jobs.ts` (public, active jobs only)
 
-### `listJobs(opts: ListJobsOptions)`
-**File:** `src/lib/actions/jobs.ts`
-
+### `listJobs(opts: ListJobsOptions): Promise<ListJobsResult>`
 ```ts
 interface ListJobsOptions {
-  sector?: string;    // sector key e.g. 'technology'
-  search?: string;    // free text search on title/company/description
-  remote?: string;    // 'remote' | 'hybrid' | 'onsite' | 'flexible'
-  limit?: number;     // default 20
-  offset?: number;    // default 0
+  sector?: string;   // must be a SECTORS key, otherwise ignored
+  search?: string;   // sanitised: max 80 chars, letters/digits/space/.@+- only
+  remote?: string;   // 'onsite' | 'hybrid' | 'remote' | 'flexible' | 'all'
+  limit?: number;    // default 24, max 50
+  offset?: number;
 }
-
-const { jobs, total } = await listJobs({ sector: 'finance', limit: 20 });
 ```
 
 ### `getFeaturedJobs(limit?: number)`
-Returns the most recent active jobs (default: 8). Used on the landing page.
-
-### `getJobById(id: string)`
-Returns a single job by ID or `null` if not found / not active.
-
-### `getJobCountBySector()`
-Returns `Record<string, number>` — job count per sector key.
+### `getJobById(id: string)` — returns `null` for non-UUID or inactive jobs.
+### `getJobCountBySector()` — `Record<sectorKey, count>`.
 
 ---
 
-## Applications
+## Applications — `src/lib/actions/applications.ts`
 
-### `applyToJob(candidateId, jobId, matchId?)`
-**File:** `src/lib/actions/applications.ts`
+### `applyToJob(jobId: string, matchId?: string): Promise<ApplyResult>`
+Applies as the **signed-in candidate**. Verifies that the job is active and, if given, that `matchId` belongs to the caller. Idempotent.
 
-Creates an application (idempotent — returns existing if already applied).
+### `getApplicationsForUser(): Promise<GetApplicationsResult>`
+Applications of the signed-in candidate, with job data.
 
-```ts
-const result = await applyToJob(candidateId, jobId, matchId);
-// result.success — boolean
-// result.applicationId — string
-```
-
-### `getApplicationsForUser()`
-Returns all applications for the currently authenticated user, joined with job data.
-
-### `updateApplicationStage(applicationId, stage, notes?)`
-Moves an application to a new pipeline stage.
+### `updateApplicationStage(applicationId: string, stage: ApplicationStage, notes?: string)`
+Allowed for: platform admins (`ADMIN_EMAILS`) and `owner`/`recruiter` members of the agency that posted the job. Writes an `application.stage_changed` audit event first; if the audit write fails, nothing is updated.
 
 ```ts
 type ApplicationStage =
@@ -102,50 +85,50 @@ type ApplicationStage =
 
 ---
 
-## Admin
+## Admin — `src/lib/actions/admin.ts`
 
-### `getEliteCandidates(opts?)`
-**File:** `src/lib/actions/admin.ts`
+Both actions require an admin session. An empty `ADMIN_EMAILS` denies everyone.
 
-Returns matches ≥ minScore (default 90) with full candidate + job + application data.
-
-```ts
-const { entries } = await getEliteCandidates({ jobId: '...', minScore: 90 });
-// entries[].match — Match object with all 4 scores
-// entries[].candidate — Candidate with skills, phone, tags
-// entries[].job — Job with title, company
-// entries[].application — Application | null (current pipeline stage)
-```
+### `getEliteCandidates(opts?: { jobId?: string; minScore?: number })`
+Matches ≥ `minScore` (default 90, clamped 0–100), max 100 rows, with candidate, job and application. Writes an `admin.elite_list_viewed` audit event.
 
 ### `listJobsForAdmin()`
-Returns `{ id, title, company }[]` for all active jobs — used in the filter dropdown.
+Active jobs as `{ id, title, company }[]`.
 
 ---
 
-## Profile
+## Profile — `src/lib/actions/profile.ts`
 
-### `updateCandidateProfile(updates: ProfileUpdatePayload)`
-**File:** `src/lib/actions/profile.ts`
+### `updateCandidateProfile(input: ProfileUpdateInput)`
+Strict whitelist (`profileUpdateSchema`): `full_name`, `email`, `phone`, `location`, `skills`, `years_of_experience`, `seniority_level`, `cv_structured`. Any other key (for example `user_id`, `tags`, `processing_status`) is rejected.
 
-Updates candidate fields: `full_name`, `email`, `phone`, `location`, `skills`, `years_of_experience`, `seniority_level`.
-
-### `enhanceProfileWithAI(candidateId, freeText)`
-Sends free text to Claude Sonnet 4.6 and extracts a structured `cv_structured` object (experience, education, languages, certifications, summary).
+### `enhanceProfileWithAI(freeText: string)`
+Up to 3 000 characters. Claude returns `cv_structured` (experience, education, languages, certifications, summary), validated before it is saved to the signed-in candidate. Unknown keys are stripped.
 
 ---
 
-## Agency (Phase 3)
+## Auth — `src/lib/actions/auth.ts`
 
-### `createAgency(data)`
-**File:** `src/lib/actions/agency.ts`
+| Action | Input validation | Notes |
+|---|---|---|
+| `signIn(formData)` | e-mail + password schema | `next` must be a same-origin path (`safeRedirectPath`); otherwise `/{locale}/matches`. |
+| `signUp(formData)` | e-mail + password 8–72 chars | Redirects to `/{locale}/upload`. |
+| `signOut(locale)` | — | Redirects to login. |
 
-Creates a new agency workspace and adds the current user as owner.
+---
 
-### `getAgencyForUser()`
-Returns the agency workspace for the currently authenticated user.
+## Agency — `src/lib/actions/agency.ts`
 
-### `postJobForAgency(agencyId, jobData)`
-Creates a new job scoped to the agency.
+Every read and write verifies membership in `agency_members` for the agency id supplied.
 
-### `getAgencyCandidates(agencyId, opts?)`
-Returns all matches ≥ 70% for jobs belonging to the agency.
+| Action | Required role |
+|---|---|
+| `getAgencyForUser()` | any signed-in user (own agency only) |
+| `createAgency(formData)` | any signed-in user; becomes `owner`. Rolled back if membership insert fails. |
+| `postJobForAgency(agencyId, payload)` | `owner`, `recruiter`. Payload validated by `postJobSchema`. |
+| `getAgencyJobs(agencyId)` | any member |
+| `getAgencyCandidates(agencyId, opts?)` | any member; matches ≥ `minScore` (default 75) |
+| `getAgencyStats(agencyId)` | any member |
+| `requireAgency(locale)` | redirects to `/{locale}/agency/register` when the user has no agency |
+
+> Candidate contact details are returned to agency members for matched candidates. Before production use, confirm the legal basis and consent flow (see the audit report, pending item P-03).

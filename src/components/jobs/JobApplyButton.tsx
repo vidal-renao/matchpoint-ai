@@ -68,7 +68,7 @@ export function JobApplyButton({ jobId, candidateId, locale, isLoggedIn }: Props
   const handleApply = () => {
     setError('');
     startTransition(async () => {
-      const result = await applyToJob(candidateId, jobId);
+      const result = await applyToJob(jobId);
       if (result.success) {
         setApplied(true);
       } else {

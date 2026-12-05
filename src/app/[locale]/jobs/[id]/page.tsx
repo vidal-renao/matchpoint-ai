@@ -1,7 +1,8 @@
 import { Header } from '@/components/layout/Header';
 import { getJobById } from '@/lib/actions/jobs';
-import { createClient } from '@/lib/supabase/server';
-import { getCandidateByUserId } from '@/lib/actions/candidates';
+import { getCurrentCandidate } from '@/lib/actions/candidates';
+import { getSessionUser } from '@/lib/auth/session';
+import { serializeJsonLd } from '@/lib/security/json-ld';
 import { JobApplyButton } from '@/components/jobs/JobApplyButton';
 import type { Locale } from '@/lib/i18n';
 import type { Metadata } from 'next';
@@ -42,15 +43,12 @@ export default async function JobDetailPage({ params }: Props) {
   // Resolve auth state (no redirect — public page)
   let candidateId: string | null = null;
   let isLoggedIn = false;
-  try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      isLoggedIn = true;
-      const candidate = await getCandidateByUserId(user.id);
-      if (candidate) candidateId = candidate.id;
-    }
-  } catch { /* not authenticated */ }
+  const user = await getSessionUser();
+  if (user) {
+    isLoggedIn = true;
+    const candidate = await getCurrentCandidate();
+    if (candidate) candidateId = candidate.id;
+  }
 
   const salary = job.salary_min
     ? `${job.salary_currency} ${Math.round(job.salary_min / 1000)}k${job.salary_max ? `–${Math.round(job.salary_max / 1000)}k` : '+'}`
@@ -79,7 +77,7 @@ export default async function JobDetailPage({ params }: Props) {
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
       <Header locale={locale} />
       <div className="relative min-h-screen bg-base text-text font-body antialiased">
         <div className="ambient-glow" />

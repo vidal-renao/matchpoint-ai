@@ -1,39 +1,26 @@
 // ============================================================================
 // Profile Page — Server Component
 // Route: /[locale]/(candidate)/profile
-// Auth: resolves candidate via session user_id (fallback: ?id= query param)
+// Auth: the candidate is resolved from the session only (no id parameter).
 // ============================================================================
 
-import { getCandidateById, getCandidateByUserId } from '@/lib/actions/candidates';
-import { createClient } from '@/lib/supabase/server';
+import { getCurrentCandidate } from '@/lib/actions/candidates';
+import { getSessionUser } from '@/lib/auth/session';
 import { getTranslations, type Locale } from '@/lib/i18n';
 import { ProfileClient } from '@/components/candidates/ProfileClient';
 import { Header } from '@/components/layout/Header';
 
 interface ProfilePageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ id?: string }>;
 }
 
-export default async function ProfilePage({ params, searchParams }: ProfilePageProps) {
+export default async function ProfilePage({ params }: ProfilePageProps) {
   const { locale: raw } = await params;
-  const { id } = await searchParams;
   const locale = ((['en', 'es', 'de', 'it'].includes(raw) ? raw : 'es')) as Locale;
   const t = getTranslations(locale);
 
-  // Try session-based lookup first, fall back to ?id= param
-  let candidate = null;
-  try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      candidate = await getCandidateByUserId(user.id);
-    }
-  } catch { /* no session */ }
-
-  if (!candidate && id) {
-    candidate = await getCandidateById(id);
-  }
+  const user = await getSessionUser();
+  const candidate = user ? await getCurrentCandidate() : null;
 
   if (!candidate) {
     return (

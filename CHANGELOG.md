@@ -5,6 +5,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased] — Audit & MVP hardening (2026-12-05)
+
+Audit report: [docs/qa/AUDIT-2026-12-05.md](docs/qa/AUDIT-2026-12-05.md). Authorisation rules: [docs/adr/0001-authorization-model.md](docs/adr/0001-authorization-model.md).
+
+### Security
+- Admin area is fail-closed: an empty `ADMIN_EMAILS` denies all users (was: allowed all signed-in users).
+- Every server action that reads or writes candidate, application or agency data resolves the caller from the session; client-supplied ids no longer grant access.
+- Removed the `?id=` fallback on `/matches` and `/profile`, and removed `getCandidateById`.
+- Matching engine is no longer a callable server action; it runs via `after()` after an authorised CV upload.
+- Profile updates accept only whitelisted fields (strict Zod schema).
+- JSON-LD output is escaped (stored XSS via job descriptions).
+- Sign-in redirect accepts same-origin paths only (open redirect).
+- Search input is sanitised before it reaches a PostgREST filter.
+- CV uploads are identified by magic bytes, require a session, and are limited to 5 per account per 24 h.
+- Model output is validated with Zod; overall score and recommendation are computed in code.
+- Candidate notifications go to the account e-mail; WhatsApp alerts no longer include candidate contact data.
+- Baseline security headers (`next.config.ts`).
+- `sql/007_security_hardening.sql`: RLS tightening, private CV bucket, append-only `audit_events` (not yet applied).
+
+### Changed
+- `src/middleware.ts` renamed to `src/proxy.ts` (Next.js 16 convention).
+- Single service-role client (`src/lib/supabase/service.ts`) replaces eight copies.
+- Agency creation rolls back when the membership insert fails.
+- Privacy copy on the settings page no longer claims GDPR processing that is not implemented.
+- `docs/API.md` and `docs/ARCHITECTURE.md` rewritten to match the code.
+
+### Added
+- Zod validation schemas (`src/lib/validations/`) and Vitest unit tests (`npm test`, 59 tests).
+
+### Known gaps
+- Migrations 006 and 007 not yet applied to any database.
+- Next.js 16.2.1 has advisories; upgrade pending approval.
+- End-to-end flow not yet run against a live Supabase project.
+
+---
+
 ## [Unreleased] — Phase 3: Multi-Tenant Agency SaaS
 
 ### Added

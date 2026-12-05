@@ -44,12 +44,15 @@ refactor: extract SECTORS constant to plain module
 
 ## Before Opening a PR
 
-Both of these must pass with **zero errors**:
+These must pass with **zero errors**:
 
 ```bash
 npx tsc --noEmit    # TypeScript strict check
+npm test            # Vitest unit tests (tests/unit)
 npm run build       # Full Next.js production build
 ```
+
+Authorisation changes must follow [docs/adr/0001-authorization-model.md](docs/adr/0001-authorization-model.md): resolve the caller from the session, never from a client-supplied id.
 
 ---
 

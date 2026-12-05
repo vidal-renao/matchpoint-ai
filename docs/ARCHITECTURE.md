@@ -2,146 +2,201 @@
 
 ## Overview
 
-MatchPoint AI is built on the **Next.js 16 App Router** with a clear separation between server-rendered data fetching (Server Components), server-side mutations (Server Actions), and client-side interactivity (Client Components with `'use client'`).
+MatchPoint AI is built on **Next.js 16 App Router** with three layers:
 
-All AI logic runs server-side. The browser never touches API keys.
+- **Server Components** read data for a page.
+- **Server Actions** (`'use server'`) perform mutations and session-bound reads.
+- **Client Components** handle interaction only and never hold secrets.
+
+All AI calls run server-side. The browser never sees the Anthropic key, the Supabase service-role key or another candidate's data.
 
 ---
 
-## Data Flow
+## System context
 
-### 1. CV Upload & Extraction
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[Client Components]
+  end
+  subgraph Next[Next.js 16 on Vercel]
+    PX[proxy.ts<br/>session refresh + route gate]
+    SC[Server Components]
+    SA[Server Actions<br/>authz per call]
+    EN[Matching engine<br/>after&#40;&#41; background]
+  end
+  DB[(Supabase Postgres<br/>RLS + audit_events)]
+  ST[(Supabase Storage<br/>private bucket)]
+  AI[Claude API<br/>Sonnet 4.6]
+  MAIL[Resend e-mail]
+  WA[Twilio WhatsApp<br/>admin alert]
 
-```
-User selects file (browser)
-    → CvUploadForm (Client Component)
-    → FormData POST via useTransition
-    → uploadAndExtractCv() Server Action
-        → Supabase Storage: upload file
-        → Claude API: Phase 1 — basic extraction (name, email, skills)
-        → Claude API: Phase 2 — deep extraction (experience[], education[], languages[])
-        → Supabase: insert/update candidates row
-        → Return candidate.id to client
-    → Client redirects to /matches
-```
-
-### 2. Matching Engine
-
-```
-runMatchingForCandidate(candidateId) [Server Action]
-    → Fetch candidate from Supabase (service role, bypasses RLS)
-    → Fetch all active jobs
-    → For each job (parallel):
-        → Build prompt with candidate profile + job requirements
-        → Claude API: score 4 dimensions (hard_skills, experience, culture, logistics)
-        → Parse JSON response → overall_score = weighted mean
-        → Upsert into matches table
-        → If overall_score ≥ 90 AND not yet notified:
-            → INSERT notification_log (unique constraint prevents duplication)
-            → sendHighScoreMatchEmail() via Resend
-            → sendAdminWhatsAppAlert() via Twilio
-            → UPDATE candidates.tags[] += 'ready_for_hire'
-```
-
-### 3. Job Listing with Live Match Scores
-
-```
-/[locale]/jobs page (Server Component)
-    → createServerClient() → getUser()
-    → If user: fetch candidate.id from candidates table
-    → If candidate: fetch all matches for candidate → build matchMap{jobId: score}
-    → listJobs(filters) → paginated job rows
-    → Render JobsList with matchMap prop
-    → Each JobListRow receives matchScore prop → renders badge
+  UI --> PX --> SC
+  UI --> SA
+  SA --> DB
+  SA --> ST
+  SA --> AI
+  SA -. after() .-> EN
+  EN --> DB
+  EN --> AI
+  EN --> MAIL
+  EN --> WA
 ```
 
 ---
 
-## Database Schema
+## Data flows
 
-```sql
--- Core tables
-candidates          -- CV data, extracted profile, tags
-jobs               -- Job postings (internal + Indeed sourced)
-matches            -- AI scores per candidate×job pair
-applications       -- Candidate applications with pipeline stage
-notification_log   -- Deduplication log for email/WhatsApp alerts
+### 1. CV upload and extraction
 
--- Phase 3 (multi-tenant)
-agencies           -- Agency workspaces
-agency_members     -- User → Agency membership with role
+```mermaid
+sequenceDiagram
+  participant C as Candidate browser
+  participant A as uploadAndExtractCv()
+  participant S as Storage (private)
+  participant D as Postgres
+  participant L as Claude
+  participant E as Matching engine
+  C->>A: FormData(cv)
+  A->>A: session required · size ≤ 10 MB · magic-byte check · 5 uploads / 24 h
+  A->>S: put cvs/<user_id>/<ts>_<name>
+  A->>D: insert candidate (user_id = caller, status extracting)
+  A->>L: extraction (schema-validated, 1 retry)
+  A->>D: update profile fields, status review_needed
+  A->>D: audit_events cv.uploaded (fail-closed)
+  A-->>C: { success, extraction }
+  A-->>E: after(): runMatchingForCandidate
 ```
 
-### Row Level Security
+The browser does **not** start matching. Matching runs on the server after the response is sent.
 
-All tables have RLS enabled. Key policies:
+### 2. Matching engine
 
-| Table | Policy |
-|---|---|
-| `candidates` | Users can read/update their own rows (`user_id = auth.uid()`) |
-| `jobs` | Public read for active jobs; service role for writes |
-| `matches` | Users can read matches for their own candidate |
-| `applications` | Users can read/create their own applications |
-| `agencies` | Agency members can read their agency's data |
+```
+runMatchingForCandidate(candidateId)          src/lib/matching/engine.ts
+  ├─ load candidate (service role) and ≤ 50 active jobs
+  ├─ for each job, bounded concurrency = 4:
+  │    Claude → matchAnalysisSchema (Zod) → computeOverallScore → recommendationFor
+  │    upsert matches (candidate_id, job_id)
+  ├─ for overall ≥ 90 (sequential):
+  │    notification_log insert (unique) → e-mail to ACCOUNT address
+  │                                    → WhatsApp admin alert (no contact data)
+  │                                    → tag candidate 'ready_for_hire'
+  ├─ audit_events matching.completed (logged, not fatal)
+  └─ candidate.processing_status = ready | failed
+```
 
-Service role key (used in Server Actions) bypasses RLS — never expose it to the browser.
+Scoring weights and thresholds are defined once in `src/lib/matching/scoring.ts`.
 
----
+### 3. Job board with live match scores
 
-## Module Boundaries
+```
+/[locale]/jobs (Server Component)
+  ├─ listJobs(filters)            — public, active jobs, validated filters
+  └─ getCurrentCandidate()        — session only → matches → matchMap{jobId: score}
+```
 
-### `'use server'` files — Server Actions only
-- Must only export `async function` — no plain values (constants, objects)
-- Types (`export type`, `export interface`) are OK — stripped at compile time
-- Plain constants like `SECTORS` must live in a separate plain module (`lib/constants/`)
+### 4. Agency workspace
 
-### `'use client'` files
-- Forms, interactive components, hooks
-- Never import from `'use server'` files at runtime
-
-### Plain modules (no directive)
-- `lib/constants/jobs.ts` — safe to import from both server and client
-
----
-
-## Key Design Decisions
-
-### Why Server Actions instead of API Routes?
-- Zero boilerplate — no `fetch('/api/...')`, no serialization
-- Type-safe end-to-end — the action return type is the component's data type
-- Streaming and revalidation support built-in
-
-### Why service role key in Server Actions?
-- Candidate data queries need to cross RLS boundaries (e.g., admin seeing all candidates)
-- Service role is only used server-side, never sent to the browser
-- Each sensitive action validates the caller's session before proceeding
-
-### Why `notification_log` with unique constraint?
-- Claude matching can run multiple times (e.g., after profile update)
-- Without deduplication, a candidate would receive multiple emails/WhatsApps for the same match
-- `UNIQUE(candidate_id, match_id, event_type)` makes notification idempotent
-
-### Why store sector key as `required_skills[0]`?
-- Avoids adding a `sector` column and migration
-- PostgREST `.contains(['technology'])` checks if the array contains the value regardless of position
-- Simple, works with existing array filtering
+```
+/[locale]/agency (Server Component)
+  requireAgency(locale)           — session → agency_members → agency or redirect
+  getAgencyJobs(agencyId)         — membership check inside the action
+  getAgencyCandidates(agencyId)   — membership check inside the action
+```
 
 ---
 
-## Environment Variables Reference
+## Module layout
+
+```
+src/
+├── proxy.ts                      session refresh + protected-route redirect
+├── app/[locale]/…                pages (Server Components)
+├── components/…                  client components (no secrets)
+├── lib/
+│   ├── actions/                  'use server' — only async exports
+│   │   ├── admin.ts  agency.ts  applications.ts  auth.ts
+│   │   ├── candidates.ts  jobs.ts  matching.ts  profile.ts
+│   ├── auth/                     session.ts (getSessionUser) · admin.ts (fail-closed allow-list)
+│   ├── supabase/                 server.ts (cookie client) · browser.ts · service.ts (service role)
+│   ├── ai/claude.ts              Claude client · JSON extraction · schema guard
+│   ├── matching/                 scoring.ts (pure) · engine.ts (server-only, not an action)
+│   ├── audit/events.ts           append-only audit writer
+│   ├── validations/              Zod schemas — single source of truth for inputs
+│   ├── security/                 redirect.ts · json-ld.ts · file-signature.ts
+│   ├── constants/jobs.ts         plain module (sectors, salary periods)
+│   └── concurrency.ts            bounded parallel map
+└── types/database.ts             row and domain types
+sql/                              ordered migrations (001 → 007)
+tests/unit/                       Vitest unit tests for pure logic
+```
+
+---
+
+## Database
+
+```
+candidates         CV data, extracted profile, tags, processing status
+jobs               postings (internal, Indeed-sourced, agency-posted)
+matches            AI scores per candidate × job (unique pair)
+applications       candidate applications with pipeline stage
+notification_log   dedup log for high-score alerts (unique)
+agencies           agency workspaces
+agency_members     user ↔ agency with role owner | recruiter | viewer
+audit_events       append-only audit trail (007)
+```
+
+### Row Level Security (after migration 007)
+
+| Table | Browser (`authenticated`) | Anonymous | Writes |
+|---|---|---|---|
+| `candidates` | own rows (`auth.uid() = user_id`) | none | service role |
+| `matches` | rows of own candidate | none | service role |
+| `applications` | rows of own candidate | none | service role |
+| `jobs` | active, not deleted | none (via server) | service role |
+| `agencies` | member read · owner update (checked) | none | service role |
+| `agency_members` | member read | none | service role |
+| `audit_events` | none | none | service role; UPDATE/DELETE/TRUNCATE rejected by trigger |
+| `notification_log` | none | none | service role |
+
+The service-role key bypasses RLS. Every server action that uses it authorises the caller first; RLS is the second line of defence for browser clients.
+
+---
+
+## Module boundaries
+
+- `'use server'` files export **only async functions** and types. Constants live in plain modules.
+- `src/lib/matching/engine.ts` is deliberately **not** a Server Action, so a client cannot start matching for an arbitrary candidate.
+- `src/lib/actions/candidates.ts` exports `getCurrentCandidate()`, which is session-scoped. There is no `getCandidateById`.
+- Client components import actions; actions never import client components.
+
+---
+
+## Key decisions
+
+| Decision | Reason | Reference |
+|---|---|---|
+| Identity from session, never from client input | Prevents IDOR on candidates, applications, agencies | [ADR 0001](adr/0001-authorization-model.md) |
+| Overall score computed in code | Documented weights are what is stored; the model cannot inflate a score | `scoring.ts` |
+| Model output validated with Zod, one retry | Untrusted output must not reach the database unchecked | `lib/ai/claude.ts` |
+| Matching via `after()` | Browser cannot trigger paid work; response is not blocked | `actions/candidates.ts` |
+| Account e-mail for candidate notifications | CV-extracted addresses are not verified | `matching/engine.ts` |
+| Audit writes fail-closed for upload, stage change and admin reads | Traceability for personal data access (nDSG) | `audit/events.ts` |
+| Sector key stored as `required_skills[0]` | Avoids a migration; PostgREST `contains` filter works | `actions/jobs.ts` |
+
+---
+
+## Environment variables
 
 | Variable | Required | Description |
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | ✅ | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | Public anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Service role (server-only) |
-| `ANTHROPIC_API_KEY` | ✅ | Claude API key |
-| `NEXT_PUBLIC_APP_URL` | ✅ | Base URL for redirects |
-| `RESEND_API_KEY` | Optional | Email notifications |
-| `RESEND_FROM_EMAIL` | Optional | Sender address |
-| `TWILIO_ACCOUNT_SID` | Optional | WhatsApp alerts |
-| `TWILIO_AUTH_TOKEN` | Optional | WhatsApp alerts |
-| `TWILIO_WHATSAPP_FROM` | Optional | `whatsapp:+14155238886` |
-| `ADMIN_PHONE_NUMBER` | Optional | Recruiter's WhatsApp number |
-| `ADMIN_EMAILS` | Optional | Comma-separated admin emails (server guard) |
-| `NEXT_PUBLIC_ADMIN_EMAILS` | Optional | Same, for client Header button |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | Public anon key (browser + proxy) |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Service role — server only, never prefixed `NEXT_PUBLIC_` |
+| `ANTHROPIC_API_KEY` | ✅ | Claude API key — server only |
+| `NEXT_PUBLIC_APP_URL` | ✅ | Base URL |
+| `ADMIN_EMAILS` | ✅ for admin | Comma-separated allow-list. **Empty = no admins (fail-closed).** |
+| `NEXT_PUBLIC_ADMIN_EMAILS` | Optional | Only controls the Header button; the server guard is `ADMIN_EMAILS` |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Optional | Candidate notification e-mail |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `ADMIN_PHONE_NUMBER` | Optional | Admin WhatsApp alert |

@@ -1,27 +1,21 @@
 'use server';
 
 // ============================================================================
-// MatchPoint AI — Agency Workspace Actions (Multi-tenant)
+// MatchPoint AI — Agency Workspace Actions (multi-tenant)
 // src/lib/actions/agency.ts
+//
+// Tenant isolation: every read or write takes an agency id from the caller
+// and verifies membership against agency_members before touching data.
+// Roles: owner / recruiter may post jobs and change stages; viewer is read-only.
 // ============================================================================
 
-import { createClient } from '@supabase/supabase-js';
-import { createClient as createServerClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import type { Job, RemotePolicy } from '@/types/database';
-
-function getSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error('Missing Supabase env vars');
-  return createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+import type { z } from 'zod';
+import { getServiceClient } from '@/lib/supabase/service';
+import { getSessionUser } from '@/lib/auth/session';
+import { createAgencySchema, postJobSchema } from '@/lib/validations/agency';
+import { uuidSchema } from '@/lib/validations/common';
+import type { Job } from '@/types/database';
 
 export interface Agency {
   id: string;
@@ -38,16 +32,10 @@ export interface Agency {
   created_at: string;
 }
 
-export interface AgencyMember {
-  id: string;
-  agency_id: string;
-  user_id: string;
-  role: 'owner' | 'recruiter' | 'viewer';
-  created_at: string;
-}
+export type AgencyRole = 'owner' | 'recruiter' | 'viewer';
 
 export interface AgencyWithRole extends Agency {
-  role: 'owner' | 'recruiter' | 'viewer';
+  role: AgencyRole;
 }
 
 export interface AgencyStats {
@@ -57,56 +45,51 @@ export interface AgencyStats {
   avgMatchScore: number;
 }
 
-export interface PostJobPayload {
-  title: string;
-  company: string;
-  location: string;
-  remote_policy: RemotePolicy;
-  description: string;
-  required_skills: string[];
-  experience_years: number | null;
-  salary_min: number | null;
-  salary_max: number | null;
-  salary_currency: string;
-  salary_period?: string;
-  sector: string;
+/** Raw input accepted by postJobForAgency (validated server-side by postJobSchema). */
+export type PostJobPayload = z.input<typeof postJobSchema>;
+
+const WRITE_ROLES: ReadonlySet<AgencyRole> = new Set(['owner', 'recruiter']);
+
+/** Returns the caller's role in the agency, or null when they are not a member. */
+async function membershipRole(userId: string, agencyId: string): Promise<AgencyRole | null> {
+  const { data } = await getServiceClient()
+    .from('agency_members')
+    .select('role')
+    .eq('agency_id', agencyId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  return (data?.role as AgencyRole | undefined) ?? null;
 }
 
 // ---------------------------------------------------------------------------
-// Get current user's agency
+// Current user's agency
 // ---------------------------------------------------------------------------
 
 export async function getAgencyForUser(): Promise<AgencyWithRole | null> {
-  try {
-    const sessionClient = await createServerClient();
-    const { data: { user } } = await sessionClient.auth.getUser();
-    if (!user) return null;
+  const user = await getSessionUser();
+  if (!user) return null;
 
-    const supabase = getSupabase();
-    const { data: member } = await supabase
-      .from('agency_members')
-      .select('role, agency_id')
-      .eq('user_id', user.id)
-      .single();
+  const supabase = getServiceClient();
+  const { data: member } = await supabase
+    .from('agency_members')
+    .select('role, agency_id')
+    .eq('user_id', user.id)
+    .limit(1)
+    .maybeSingle();
+  if (!member) return null;
 
-    if (!member) return null;
+  const { data: agency } = await supabase
+    .from('agencies')
+    .select('*')
+    .eq('id', member.agency_id)
+    .maybeSingle();
+  if (!agency) return null;
 
-    const { data: agency } = await supabase
-      .from('agencies')
-      .select('*')
-      .eq('id', member.agency_id)
-      .single();
-
-    if (!agency) return null;
-
-    return { ...agency, role: member.role } as AgencyWithRole;
-  } catch {
-    return null;
-  }
+  return { ...(agency as Agency), role: member.role as AgencyRole };
 }
 
 // ---------------------------------------------------------------------------
-// Create a new agency workspace
+// Create agency workspace
 // ---------------------------------------------------------------------------
 
 export interface CreateAgencyResult {
@@ -116,67 +99,62 @@ export interface CreateAgencyResult {
 }
 
 export async function createAgency(formData: FormData): Promise<CreateAgencyResult> {
-  try {
-    const sessionClient = await createServerClient();
-    const { data: { user } } = await sessionClient.auth.getUser();
-    if (!user) return { success: false, error: 'Not authenticated.' };
+  const user = await getSessionUser();
+  if (!user) return { success: false, error: 'Not authenticated.' };
 
-    const name = (formData.get('name') as string)?.trim();
-    if (!name || name.length < 2) return { success: false, error: 'Agency name is required.' };
+  const parsed = createAgencySchema.safeParse({
+    name: formData.get('name') ?? '',
+    website: formData.get('website') ?? '',
+    description: formData.get('description') ?? '',
+  });
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid data.' };
 
-    // Generate slug from name
-    const slug = name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 50);
+  const base = parsed.data.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 50) || 'agency';
 
-    const supabase = getSupabase();
+  const supabase = getServiceClient();
+  const { data: existing } = await supabase.from('agencies').select('id').eq('slug', base).maybeSingle();
+  const slug = existing ? `${base}-${Date.now().toString(36)}` : base;
 
-    // Check slug uniqueness
-    const { data: existing } = await supabase
-      .from('agencies')
-      .select('id')
-      .eq('slug', slug)
-      .maybeSingle();
+  const { data: agency, error: agencyError } = await supabase
+    .from('agencies')
+    .insert({
+      name: parsed.data.name,
+      slug,
+      owner_email: user.email ?? '',
+      website: parsed.data.website,
+      description: parsed.data.description,
+      plan: 'trial',
+      active_jobs_limit: 5,
+      trial_ends_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    })
+    .select()
+    .single();
 
-    const finalSlug = existing ? `${slug}-${Date.now().toString(36)}` : slug;
-
-    const { data: agency, error: agencyError } = await supabase
-      .from('agencies')
-      .insert({
-        name,
-        slug: finalSlug,
-        owner_email: user.email ?? '',
-        website: (formData.get('website') as string)?.trim() || null,
-        description: (formData.get('description') as string)?.trim() || null,
-        plan: 'trial',
-        active_jobs_limit: 5,
-        trial_ends_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      })
-      .select()
-      .single();
-
-    if (agencyError || !agency) {
-      console.error('[createAgency]', agencyError);
-      return { success: false, error: agencyError?.message ?? 'Failed to create agency.' };
-    }
-
-    // Add user as owner
-    await supabase.from('agency_members').insert({
-      agency_id: agency.id,
-      user_id: user.id,
-      role: 'owner',
-    });
-
-    return { success: true, agency: agency as Agency };
-  } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  if (agencyError || !agency) {
+    console.error('[createAgency]', agencyError?.message);
+    return { success: false, error: 'Could not create the agency.' };
   }
+
+  const { error: memberError } = await supabase
+    .from('agency_members')
+    .insert({ agency_id: agency.id, user_id: user.id, role: 'owner' });
+
+  if (memberError) {
+    // Do not leave an ownerless workspace behind.
+    await supabase.from('agencies').delete().eq('id', agency.id);
+    console.error('[createAgency] membership:', memberError.message);
+    return { success: false, error: 'Could not create the agency.' };
+  }
+
+  return { success: true, agency: agency as Agency };
 }
 
 // ---------------------------------------------------------------------------
-// Post a job for the agency
+// Post a job
 // ---------------------------------------------------------------------------
 
 export interface PostJobResult {
@@ -185,87 +163,73 @@ export interface PostJobResult {
   error?: string;
 }
 
-export async function postJobForAgency(
-  agencyId: string,
-  payload: PostJobPayload
-): Promise<PostJobResult> {
-  try {
-    const sessionClient = await createServerClient();
-    const { data: { user } } = await sessionClient.auth.getUser();
-    if (!user) return { success: false, error: 'Not authenticated.' };
+export async function postJobForAgency(agencyId: string, payload: PostJobPayload): Promise<PostJobResult> {
+  const agencyParsed = uuidSchema.safeParse(agencyId);
+  if (!agencyParsed.success) return { success: false, error: 'Invalid agency.' };
 
-    const supabase = getSupabase();
+  const user = await getSessionUser();
+  if (!user) return { success: false, error: 'Not authenticated.' };
 
-    // Verify user is a member of this agency
-    const { data: member } = await supabase
-      .from('agency_members')
-      .select('role')
-      .eq('agency_id', agencyId)
-      .eq('user_id', user.id)
-      .single();
+  const role = await membershipRole(user.id, agencyParsed.data);
+  if (!role || !WRITE_ROLES.has(role)) return { success: false, error: 'Not authorised for this agency.' };
 
-    if (!member) return { success: false, error: 'Not a member of this agency.' };
+  const parsed = postJobSchema.safeParse(payload);
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid job data.' };
+  const job = parsed.data;
 
-    // Sector key as first element of required_skills
-    const skills = payload.required_skills.filter(Boolean);
-    const requiredSkills = [payload.sector, ...skills.filter((s) => s !== payload.sector)];
+  // The sector key is stored as the first element of required_skills (see jobs.ts).
+  const skills = [...new Set(job.required_skills.filter(Boolean))];
+  const requiredSkills = [job.sector, ...skills.filter((s) => s !== job.sector)];
 
-    const { data: job, error } = await supabase
-      .from('jobs')
-      .insert({
-        title: payload.title,
-        company: payload.company,
-        location: payload.location,
-        remote_policy: payload.remote_policy,
-        description: payload.description,
-        required_skills: requiredSkills,
-        experience_years: payload.experience_years,
-        salary_min: payload.salary_min,
-        salary_max: payload.salary_max,
-        salary_currency: payload.salary_currency || 'EUR',
-        salary_period: payload.salary_period || 'annual',
-        employer_email: user.email,
-        agency_id: agencyId,
-        source: 'agency',
-        status: 'active',
-      })
-      .select('id')
-      .single();
+  const { data, error } = await getServiceClient()
+    .from('jobs')
+    .insert({
+      title: job.title,
+      company: job.company,
+      location: job.location,
+      remote_policy: job.remote_policy,
+      description: job.description,
+      required_skills: requiredSkills,
+      experience_years: job.experience_years,
+      salary_min: job.salary_min,
+      salary_max: job.salary_max,
+      salary_currency: job.salary_currency,
+      salary_period: job.salary_period,
+      employer_email: user.email,
+      agency_id: agencyParsed.data,
+      source: 'agency',
+      status: 'active',
+    })
+    .select('id')
+    .single();
 
-    if (error || !job) {
-      console.error('[postJobForAgency]', error);
-      return { success: false, error: error?.message ?? 'Failed to post job.' };
-    }
-
-    return { success: true, jobId: job.id };
-  } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  if (error || !data) {
+    console.error('[postJobForAgency]', error?.message);
+    return { success: false, error: 'Could not post the job.' };
   }
+
+  return { success: true, jobId: data.id as string };
 }
 
 // ---------------------------------------------------------------------------
-// Get agency's jobs
+// Reads (membership required)
 // ---------------------------------------------------------------------------
 
 export async function getAgencyJobs(agencyId: string): Promise<Job[]> {
-  try {
-    const supabase = getSupabase();
-    const { data } = await supabase
-      .from('jobs')
-      .select('*')
-      .eq('agency_id', agencyId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false });
+  const parsed = uuidSchema.safeParse(agencyId);
+  const user = await getSessionUser();
+  if (!parsed.success || !user) return [];
+  if (!(await membershipRole(user.id, parsed.data))) return [];
 
-    return (data ?? []) as Job[];
-  } catch {
-    return [];
-  }
+  const { data } = await getServiceClient()
+    .from('jobs')
+    .select('*')
+    .eq('agency_id', parsed.data)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false });
+
+  return (data ?? []) as Job[];
 }
-
-// ---------------------------------------------------------------------------
-// Get agency candidate matches (≥ minScore)
-// ---------------------------------------------------------------------------
 
 export interface AgencyCandidate {
   matchId: string;
@@ -294,146 +258,154 @@ export interface GetAgencyCandidatesResult {
   error?: string;
 }
 
+interface AgencyMatchRow {
+  id: string;
+  overall_score: number;
+  hard_skills_score: number;
+  experience_score: number;
+  culture_score: number;
+  logistics_score: number;
+  ai_verdict: string;
+  job_id: string;
+  candidate: {
+    id: string;
+    full_name: string;
+    email: string | null;
+    phone: string | null;
+    location: string | null;
+    skills: string[];
+    tags: string[];
+    deleted_at: string | null;
+  } | null;
+}
+
 export async function getAgencyCandidates(
   agencyId: string,
   opts: { jobId?: string; minScore?: number } = {}
 ): Promise<GetAgencyCandidatesResult> {
-  const { jobId, minScore = 75 } = opts;
+  const parsedAgency = uuidSchema.safeParse(agencyId);
+  const user = await getSessionUser();
+  if (!parsedAgency.success || !user) return { success: false, error: 'Not authorised.' };
+  if (!(await membershipRole(user.id, parsedAgency.data))) return { success: false, error: 'Not authorised.' };
+
+  let jobFilter: string | undefined;
+  if (opts.jobId !== undefined) {
+    const parsedJob = uuidSchema.safeParse(opts.jobId);
+    if (!parsedJob.success) return { success: false, error: 'Invalid job filter.' };
+    jobFilter = parsedJob.data;
+  }
+  const minScore = Math.min(100, Math.max(0, Math.round(opts.minScore ?? 75)));
 
   try {
-    const supabase = getSupabase();
+    const supabase = getServiceClient();
 
-    // Get agency's job IDs
-    let jobQuery = supabase.from('jobs').select('id').eq('agency_id', agencyId).is('deleted_at', null);
-    if (jobId) jobQuery = jobQuery.eq('id', jobId);
+    let jobQuery = supabase.from('jobs').select('id, title').eq('agency_id', parsedAgency.data).is('deleted_at', null);
+    if (jobFilter) jobQuery = jobQuery.eq('id', jobFilter);
     const { data: agencyJobs } = await jobQuery;
-    const jobIds = (agencyJobs ?? []).map((j: { id: string }) => j.id);
-    if (jobIds.length === 0) return { success: true, candidates: [] };
+    const jobs = (agencyJobs ?? []) as { id: string; title: string }[];
+    if (jobs.length === 0) return { success: true, candidates: [] };
+    const jobIds = jobs.map((j) => j.id);
+    const jobTitle = new Map(jobs.map((j) => [j.id, j.title]));
 
-    // Get matches for those jobs
     const { data: matchRows, error } = await supabase
       .from('matches')
       .select(`
         id, overall_score, hard_skills_score, experience_score,
         culture_score, logistics_score, ai_verdict, job_id,
-        candidate:candidates(id, full_name, email, phone, location, skills, tags)
+        candidate:candidates(id, full_name, email, phone, location, skills, tags, deleted_at)
       `)
       .in('job_id', jobIds)
       .gte('overall_score', minScore)
       .order('overall_score', { ascending: false })
       .limit(200);
+    if (error) {
+      console.error('[getAgencyCandidates]', error.message);
+      return { success: false, error: 'Could not load candidates.' };
+    }
 
-    if (error) return { success: false, error: error.message };
-
-    // Get jobs for labels
-    const { data: jobRows } = await supabase
-      .from('jobs')
-      .select('id, title')
-      .in('id', jobIds);
-    const jobMap = new Map((jobRows ?? []).map((j: { id: string; title: string }) => [j.id, j.title]));
-
-    // Get applications
-    const candidateIds = (matchRows ?? [])
-      .map((r) => (r.candidate as unknown as { id: string } | null)?.id)
-      .filter(Boolean) as string[];
-
-    const { data: appRows } = await supabase
-      .from('applications')
-      .select('id, candidate_id, job_id, stage')
-      .in('candidate_id', candidateIds)
-      .in('job_id', jobIds);
-
-    const appMap = new Map(
-      (appRows ?? []).map((a) => [`${a.candidate_id}::${a.job_id}`, a])
+    const rows = ((matchRows ?? []) as unknown as AgencyMatchRow[]).filter(
+      (r) => r.candidate && r.candidate.deleted_at === null
     );
 
-    const candidates: AgencyCandidate[] = (matchRows ?? [])
-      .filter((r) => r.candidate)
-      .map((r) => {
-        const c = r.candidate as unknown as {
-          id: string; full_name: string; email: string | null;
-          phone: string | null; location: string | null;
-          skills: string[]; tags: string[];
-        };
-        const app = appMap.get(`${c.id}::${r.job_id}`);
-        return {
-          matchId: r.id,
-          overallScore: r.overall_score,
-          hardSkillsScore: r.hard_skills_score,
-          experienceScore: r.experience_score,
-          cultureScore: r.culture_score,
-          logisticsScore: r.logistics_score,
-          aiVerdict: r.ai_verdict,
-          candidateId: c.id,
-          candidateName: c.full_name,
-          candidateEmail: c.email,
-          candidatePhone: c.phone,
-          candidateLocation: c.location,
-          candidateSkills: c.skills ?? [],
-          candidateTags: c.tags ?? [],
-          jobId: r.job_id,
-          jobTitle: jobMap.get(r.job_id) ?? 'Unknown position',
-          applicationId: app?.id ?? null,
-          applicationStage: app?.stage ?? null,
-        };
-      });
+    const candidateIds = [...new Set(rows.map((r) => (r.candidate as { id: string }).id))];
+    const { data: appRows } = candidateIds.length
+      ? await supabase
+          .from('applications')
+          .select('id, candidate_id, job_id, stage')
+          .in('candidate_id', candidateIds)
+          .in('job_id', jobIds)
+      : { data: [] as { id: string; candidate_id: string; job_id: string; stage: string }[] };
+
+    const appMap = new Map((appRows ?? []).map((a) => [`${a.candidate_id}::${a.job_id}`, a]));
+
+    const candidates: AgencyCandidate[] = rows.map((r) => {
+      const c = r.candidate as NonNullable<AgencyMatchRow['candidate']>;
+      const app = appMap.get(`${c.id}::${r.job_id}`);
+      return {
+        matchId: r.id,
+        overallScore: r.overall_score,
+        hardSkillsScore: r.hard_skills_score,
+        experienceScore: r.experience_score,
+        cultureScore: r.culture_score,
+        logisticsScore: r.logistics_score,
+        aiVerdict: r.ai_verdict,
+        candidateId: c.id,
+        candidateName: c.full_name,
+        candidateEmail: c.email,
+        candidatePhone: c.phone,
+        candidateLocation: c.location,
+        candidateSkills: c.skills ?? [],
+        candidateTags: c.tags ?? [],
+        jobId: r.job_id,
+        jobTitle: jobTitle.get(r.job_id) ?? 'Unknown position',
+        applicationId: app?.id ?? null,
+        applicationStage: app?.stage ?? null,
+      };
+    });
 
     return { success: true, candidates };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+    console.error('[getAgencyCandidates]', err instanceof Error ? err.message : err);
+    return { success: false, error: 'Could not load candidates.' };
   }
 }
-
-// ---------------------------------------------------------------------------
-// Get agency stats
-// ---------------------------------------------------------------------------
 
 export async function getAgencyStats(agencyId: string): Promise<AgencyStats> {
-  try {
-    const supabase = getSupabase();
+  const empty: AgencyStats = { activeJobs: 0, totalCandidates: 0, eliteCandidates: 0, avgMatchScore: 0 };
+  const parsed = uuidSchema.safeParse(agencyId);
+  const user = await getSessionUser();
+  if (!parsed.success || !user) return empty;
+  if (!(await membershipRole(user.id, parsed.data))) return empty;
 
-    const { data: jobs } = await supabase
-      .from('jobs')
-      .select('id')
-      .eq('agency_id', agencyId)
-      .eq('status', 'active')
-      .is('deleted_at', null);
+  const supabase = getServiceClient();
+  const { data: jobs } = await supabase
+    .from('jobs')
+    .select('id')
+    .eq('agency_id', parsed.data)
+    .eq('status', 'active')
+    .is('deleted_at', null);
 
-    const jobIds = (jobs ?? []).map((j: { id: string }) => j.id);
-    if (jobIds.length === 0) return { activeJobs: 0, totalCandidates: 0, eliteCandidates: 0, avgMatchScore: 0 };
+  const jobIds = (jobs ?? []).map((j) => j.id as string);
+  if (jobIds.length === 0) return empty;
 
-    const { data: matches } = await supabase
-      .from('matches')
-      .select('overall_score')
-      .in('job_id', jobIds);
+  const { data: matches } = await supabase.from('matches').select('overall_score').in('job_id', jobIds);
+  const scores = (matches ?? []).map((m) => m.overall_score as number);
+  const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
 
-    const scores = (matches ?? []).map((m) => m.overall_score as number);
-    const elite = scores.filter((s) => s >= 90).length;
-    const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
-
-    const uniqueCandidates = new Set(
-      (matches ?? []).map((m) => m.overall_score) // placeholder — would need candidate_id in select
-    ).size;
-
-    return {
-      activeJobs: jobIds.length,
-      totalCandidates: scores.length,
-      eliteCandidates: elite,
-      avgMatchScore: avg,
-    };
-  } catch {
-    return { activeJobs: 0, totalCandidates: 0, eliteCandidates: 0, avgMatchScore: 0 };
-  }
+  return {
+    activeJobs: jobIds.length,
+    totalCandidates: scores.length,
+    eliteCandidates: scores.filter((s) => s >= 90).length,
+    avgMatchScore: avg,
+  };
 }
 
 // ---------------------------------------------------------------------------
-// Require agency membership (use in server components)
+// Page guard
 // ---------------------------------------------------------------------------
 
 export async function requireAgency(locale: string): Promise<AgencyWithRole> {
   const agency = await getAgencyForUser();
-  if (!agency) {
-    redirect(`/${locale}/agency/register`);
-  }
+  if (!agency) redirect(`/${locale}/agency/register`);
   return agency;
 }

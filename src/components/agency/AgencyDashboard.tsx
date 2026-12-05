@@ -256,11 +256,6 @@ export function AgencyDashboard({ agency, jobs, candidates, locale }: Props) {
                       </span>
                     )}
 
-                    <a href={`/${locale}/profile?id=${c.candidateId}`} target="_blank" rel="noopener noreferrer"
-                      className="text-center text-xs px-3 py-1.5 rounded-lg border border-border-subtle text-text-muted hover:text-text hover:border-border transition-colors">
-                      View profile →
-                    </a>
-
                     {c.applicationId && (
                       <div className="flex justify-center">
                         <ReadyToSignBtn

@@ -17,7 +17,6 @@ interface MatchesClientProps {
   matches: MatchWithJob[];
   locale: Locale;
   candidateName: string;
-  candidateId: string;
 }
 
 const FILTERS: { key: FilterLevel; labelKey: string; color: string }[] = [
@@ -35,7 +34,7 @@ const containerVariants = {
   exit:   {},
 };
 
-export function MatchesClient({ matches, locale, candidateName, candidateId }: MatchesClientProps) {
+export function MatchesClient({ matches, locale, candidateName }: MatchesClientProps) {
   const t = useTranslations(locale);
   const [filter, setFilter] = useState<FilterLevel>('all');
 
@@ -156,7 +155,7 @@ export function MatchesClient({ matches, locale, candidateName, candidateId }: M
               className="flex flex-col gap-4"
             >
               {filtered.map((match, idx) => (
-                <MatchCard key={match.id} match={match} locale={locale} index={idx} candidateId={candidateId} />
+                <MatchCard key={match.id} match={match} locale={locale} index={idx} />
               ))}
             </motion.div>
           ) : (

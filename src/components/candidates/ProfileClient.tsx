@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, startTransition } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslations, type Locale } from '@/lib/i18n';
-import { getCandidateById } from '@/lib/actions/candidates';
+import { getCurrentCandidate } from '@/lib/actions/candidates';
 import type { Candidate, ProcessingStatus } from '@/types/database';
 
 interface ProfileClientProps {
@@ -35,7 +35,7 @@ export function ProfileClient({ candidate: initial, locale }: ProfileClientProps
 
   const poll = useCallback(() => {
     startTransition(() => {
-      getCandidateById(candidate.id).then((updated) => {
+      getCurrentCandidate().then((updated) => {
         if (!updated) return;
         setCandidate(updated);
         if (TERMINAL.includes(updated.processing_status)) setPolling(false);

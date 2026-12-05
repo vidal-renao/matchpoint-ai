@@ -1,40 +1,27 @@
 // ============================================================================
 // Matches Page — Server Component
 // Route: /[locale]/(candidate)/matches
-// Auth: resolves candidate via session user_id (fallback: ?id= query param)
+// Auth: the candidate is resolved from the session only (no id parameter).
 // ============================================================================
 
-import { getCandidateById, getCandidateByUserId } from '@/lib/actions/candidates';
-import { getMatchesForCandidate } from '@/lib/actions/matching';
-import { createClient } from '@/lib/supabase/server';
+import { getCurrentCandidate } from '@/lib/actions/candidates';
+import { getMatchesForCurrentCandidate } from '@/lib/actions/matching';
+import { getSessionUser } from '@/lib/auth/session';
 import { getTranslations, type Locale } from '@/lib/i18n';
 import { MatchesClient } from '@/components/candidates/MatchesClient';
 import { Header } from '@/components/layout/Header';
 
 interface MatchesPageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ id?: string }>;
 }
 
-export default async function MatchesPage({ params, searchParams }: MatchesPageProps) {
+export default async function MatchesPage({ params }: MatchesPageProps) {
   const { locale: raw } = await params;
-  const { id } = await searchParams;
   const locale = ((['en', 'es', 'de', 'it'].includes(raw) ? raw : 'es')) as Locale;
   const t = getTranslations(locale);
 
-  // Try session-based lookup first, fall back to ?id= param
-  let candidate = null;
-  try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      candidate = await getCandidateByUserId(user.id);
-    }
-  } catch { /* no session */ }
-
-  if (!candidate && id) {
-    candidate = await getCandidateById(id);
-  }
+  const user = await getSessionUser();
+  const candidate = user ? await getCurrentCandidate() : null;
 
   if (!candidate) {
     return (
@@ -45,7 +32,7 @@ export default async function MatchesPage({ params, searchParams }: MatchesPageP
     );
   }
 
-  const matchesResult = await getMatchesForCandidate(candidate.id);
+  const matchesResult = await getMatchesForCurrentCandidate();
 
   if (!matchesResult.success || !matchesResult.matches) {
     return (
@@ -63,7 +50,6 @@ export default async function MatchesPage({ params, searchParams }: MatchesPageP
         matches={matchesResult.matches}
         locale={locale}
         candidateName={candidate.full_name}
-        candidateId={candidate.id}
       />
     </>
   );

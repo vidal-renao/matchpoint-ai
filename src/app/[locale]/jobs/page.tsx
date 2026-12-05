@@ -1,5 +1,5 @@
-import { createClient as createServerClient } from '@/lib/supabase/server';
-import { createClient } from '@supabase/supabase-js';
+import { getServiceClient } from '@/lib/supabase/service';
+import { getCurrentCandidate } from '@/lib/actions/candidates';
 import { Header } from '@/components/layout/Header';
 import { listJobs } from '@/lib/actions/jobs';
 import { SECTORS } from '@/lib/constants/jobs';
@@ -26,14 +26,6 @@ interface Props {
   searchParams: Promise<{ sector?: string; search?: string; remote?: string; page?: string }>;
 }
 
-function getServiceClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
-}
-
 export default async function JobsPage({ params, searchParams }: Props) {
   const { locale: raw } = await params;
   const { sector, search, remote, page } = await searchParams;
@@ -48,23 +40,10 @@ export default async function JobsPage({ params, searchParams }: Props) {
     listJobs({ sector, search, remote, limit, offset }),
     (async () => {
       try {
-        const sessionClient = await createServerClient();
-        const { data: { user } } = await sessionClient.auth.getUser();
-        if (!user) return {};
-
-        const supabase = getServiceClient();
-        const { data: candidate } = await supabase
-          .from('candidates')
-          .select('id')
-          .eq('user_id', user.id)
-          .is('deleted_at', null)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .single();
-
+        const candidate = await getCurrentCandidate();
         if (!candidate) return {};
 
-        const { data: matches } = await supabase
+        const { data: matches } = await getServiceClient()
           .from('matches')
           .select('job_id, overall_score')
           .eq('candidate_id', candidate.id);

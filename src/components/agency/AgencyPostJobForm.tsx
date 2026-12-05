@@ -2,7 +2,7 @@
 
 import { useTransition, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { postJobForAgency } from '@/lib/actions/agency';
+import { postJobForAgency, type PostJobPayload } from '@/lib/actions/agency';
 import { SECTORS, SECTOR_SKILLS, SALARY_PERIODS } from '@/lib/constants/jobs';
 
 interface Props {
@@ -47,7 +47,7 @@ export function AgencyPostJobForm({ agencyId, locale }: Props) {
     setError(null);
     const fd = new FormData(e.currentTarget);
 
-    const payload = {
+    const payload: PostJobPayload = {
       title:            (fd.get('title') as string).trim(),
       company:          (fd.get('company') as string).trim(),
       location:         (fd.get('location') as string).trim(),
@@ -57,8 +57,8 @@ export function AgencyPostJobForm({ agencyId, locale }: Props) {
       experience_years: fd.get('experience_years') ? Number(fd.get('experience_years')) : null,
       salary_min:       fd.get('salary_min') ? Number(fd.get('salary_min')) : null,
       salary_max:       fd.get('salary_max') ? Number(fd.get('salary_max')) : null,
-      salary_currency:  (fd.get('salary_currency') as string) || 'EUR',
-      salary_period:    (fd.get('salary_period') as string) || 'annual',
+      salary_currency:  ((fd.get('salary_currency') as string) || 'EUR') as PostJobPayload['salary_currency'],
+      salary_period:    ((fd.get('salary_period') as string) || 'annual') as PostJobPayload['salary_period'],
       sector,
     };
 

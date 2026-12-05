@@ -89,7 +89,7 @@ export function ProfileSettings({ locale, userEmail }: Props) {
       <div className={sectionCls}>
         <h2 className="text-sm font-medium text-text-muted uppercase tracking-wider">Privacy & Data</h2>
         <p className="text-xs text-text-dim leading-relaxed">
-          Your data is processed in accordance with GDPR. You have the right to access, export, or delete your data at any time.
+          Data-subject requests (access, correction, deletion) are handled manually for now; self-service export and deletion are not yet available.
           Contact us at <a href="mailto:privacy@matchpoint.ai" className="text-accent hover:underline">privacy@matchpoint.ai</a>.
         </p>
         <div className="flex flex-wrap gap-3">

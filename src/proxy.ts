@@ -1,19 +1,21 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+// Next.js 16 renamed `middleware` to `proxy` (src/middleware.ts → src/proxy.ts).
+// Responsibilities: refresh the Supabase session cookie and gate protected routes.
+// Route handlers and Server Actions still enforce their own authorisation.
+
 const LOCALES = ['es', 'en', 'de', 'it'];
 const PROTECTED_SEGMENTS = ['/upload', '/profile', '/matches', '/applications', '/admin', '/agency'];
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const response = NextResponse.next({ request });
 
-  // Detect locale prefix
   const segments = pathname.split('/');
   const locale = LOCALES.includes(segments[1]) ? segments[1] : 'es';
   const pathWithoutLocale = '/' + segments.slice(2).join('/');
 
-  // Refresh session cookies (required by @supabase/ssr)
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -32,15 +34,13 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser();
 
-  // Redirect unauthenticated users away from protected routes
-  const isProtected = PROTECTED_SEGMENTS.some(s => pathWithoutLocale.startsWith(s));
+  const isProtected = PROTECTED_SEGMENTS.some((s) => pathWithoutLocale.startsWith(s));
   if (isProtected && !user) {
     const loginUrl = new URL(`/${locale}/login`, request.url);
     loginUrl.searchParams.set('next', pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  // Redirect authenticated users away from auth pages
   const isAuthPage = pathWithoutLocale === '/login' || pathWithoutLocale === '/signup';
   if (isAuthPage && user) {
     return NextResponse.redirect(new URL(`/${locale}/matches`, request.url));

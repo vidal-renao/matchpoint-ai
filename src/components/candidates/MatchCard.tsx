@@ -17,7 +17,6 @@ interface MatchCardProps {
   match: MatchWithJob;
   locale: Locale;
   index: number;
-  candidateId: string;
 }
 
 const REC_CONFIG = {
@@ -102,7 +101,7 @@ function DimensionBar({
   );
 }
 
-export function MatchCard({ match, locale, index, candidateId }: MatchCardProps) {
+export function MatchCard({ match, locale, index }: MatchCardProps) {
   const t = useTranslations(locale);
   const [expanded, setExpanded] = useState(false);
   const [applied, setApplied] = useState(false);
@@ -112,7 +111,7 @@ export function MatchCard({ match, locale, index, candidateId }: MatchCardProps)
 
   const handleApply = () => {
     startTransition(async () => {
-      const result = await applyToJob(candidateId, match.job_id, match.id);
+      const result = await applyToJob(match.job_id, match.id);
       if (result.success) {
         setApplied(true);
       } else {

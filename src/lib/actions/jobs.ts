@@ -1,29 +1,25 @@
 'use server';
 
 // ============================================================================
-// MatchPoint AI — Jobs Actions
+// MatchPoint AI — Jobs Actions (public job board)
 // src/lib/actions/jobs.ts
-// Public-readable job listings with sector/search filtering
+//
+// Public reads of ACTIVE jobs only. Filters are validated against allow-lists
+// and free-text search is sanitised before it reaches a PostgREST filter.
 // ============================================================================
 
-import { createClient } from '@supabase/supabase-js';
-import type { Job } from '@/types/database';
+import { getServiceClient } from '@/lib/supabase/service';
 import { SECTORS } from '@/lib/constants/jobs';
-import type { SectorKey } from '@/lib/constants/jobs';
+import { sanitizeSearchTerm, uuidSchema } from '@/lib/validations/common';
+import type { Job } from '@/types/database';
 
 export interface JobWithSector extends Job {
   sector: string | null;
   applicant_count?: number;
 }
 
-function getSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error('Missing Supabase env vars');
-  return createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-}
+const SECTOR_KEYS = new Set<string>(SECTORS.map((s) => s.key));
+const REMOTE_POLICIES = new Set(['onsite', 'hybrid', 'remote', 'flexible']);
 
 export interface ListJobsOptions {
   sector?: string;
@@ -39,8 +35,9 @@ export interface ListJobsResult {
 }
 
 export async function listJobs(opts: ListJobsOptions = {}): Promise<ListJobsResult> {
-  const { sector, search, remote, limit = 24, offset = 0 } = opts;
-  const supabase = getSupabase();
+  const limit = Math.min(Math.max(1, opts.limit ?? 24), 50);
+  const offset = Math.max(0, opts.offset ?? 0);
+  const supabase = getServiceClient();
 
   let query = supabase
     .from('jobs')
@@ -48,20 +45,18 @@ export async function listJobs(opts: ListJobsOptions = {}): Promise<ListJobsResu
     .eq('status', 'active')
     .is('deleted_at', null);
 
-  if (sector) {
-    // sector is stored as a tag in required_skills OR we use company_culture field to tag it
-    // We'll filter by a sector tag added to required_skills array
-    query = query.contains('required_skills', [sector]);
+  // Sector is stored as the first element of required_skills.
+  if (opts.sector && SECTOR_KEYS.has(opts.sector)) {
+    query = query.contains('required_skills', [opts.sector]);
   }
 
-  if (search) {
-    query = query.or(
-      `title.ilike.%${search}%,company.ilike.%${search}%,description.ilike.%${search}%`
-    );
+  const term = sanitizeSearchTerm(opts.search);
+  if (term) {
+    query = query.or(`title.ilike.%${term}%,company.ilike.%${term}%,description.ilike.%${term}%`);
   }
 
-  if (remote && remote !== 'all') {
-    query = query.eq('remote_policy', remote);
+  if (opts.remote && opts.remote !== 'all' && REMOTE_POLICIES.has(opts.remote)) {
+    query = query.eq('remote_policy', opts.remote);
   }
 
   const { data, error, count } = await query
@@ -69,46 +64,50 @@ export async function listJobs(opts: ListJobsOptions = {}): Promise<ListJobsResu
     .range(offset, offset + limit - 1);
 
   if (error) {
-    console.error('[listJobs]', error);
+    console.error('[listJobs]', error.message);
     return { jobs: [], total: 0 };
   }
 
-  return {
-    jobs: (data ?? []) as JobWithSector[],
-    total: count ?? 0,
-  };
+  return { jobs: (data ?? []) as JobWithSector[], total: count ?? 0 };
 }
 
 export async function getFeaturedJobs(limit = 6): Promise<JobWithSector[]> {
-  const supabase = getSupabase();
-  const { data, error } = await supabase
+  const { data, error } = await getServiceClient()
     .from('jobs')
     .select('*')
     .eq('status', 'active')
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
-    .limit(limit);
+    .limit(Math.min(Math.max(1, limit), 50));
 
-  if (error) { console.error('[getFeaturedJobs]', error); return []; }
+  if (error) {
+    console.error('[getFeaturedJobs]', error.message);
+    return [];
+  }
   return (data ?? []) as JobWithSector[];
 }
 
 export async function getJobById(id: string): Promise<JobWithSector | null> {
-  const supabase = getSupabase();
-  const { data, error } = await supabase
+  const parsed = uuidSchema.safeParse(id);
+  if (!parsed.success) return null;
+
+  const { data, error } = await getServiceClient()
     .from('jobs')
     .select('*')
-    .eq('id', id)
+    .eq('id', parsed.data)
     .eq('status', 'active')
-    .single();
+    .is('deleted_at', null)
+    .maybeSingle();
 
-  if (error) { console.error('[getJobById]', error); return null; }
-  return data as JobWithSector;
+  if (error) {
+    console.error('[getJobById]', error.message);
+    return null;
+  }
+  return (data as JobWithSector | null) ?? null;
 }
 
 export async function getJobCountBySector(): Promise<Record<string, number>> {
-  const supabase = getSupabase();
-  const { data, error } = await supabase
+  const { data, error } = await getServiceClient()
     .from('jobs')
     .select('required_skills')
     .eq('status', 'active')
@@ -117,15 +116,10 @@ export async function getJobCountBySector(): Promise<Record<string, number>> {
   if (error || !data) return {};
 
   const counts: Record<string, number> = {};
-  const sectorKeys = SECTORS.map((s) => s.key);
-
   for (const row of data) {
     for (const skill of (row.required_skills ?? []) as string[]) {
-      if (sectorKeys.includes(skill as SectorKey)) {
-        counts[skill] = (counts[skill] ?? 0) + 1;
-      }
+      if (SECTOR_KEYS.has(skill)) counts[skill] = (counts[skill] ?? 0) + 1;
     }
   }
-
   return counts;
 }

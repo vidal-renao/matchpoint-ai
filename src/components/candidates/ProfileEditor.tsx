@@ -67,7 +67,7 @@ export function ProfileEditor({ candidate, onSaved }: ProfileEditorProps) {
     if (!aiText.trim()) return;
     setAiStatus('enhancing');
     startAiTransition(async () => {
-      const result = await enhanceProfileWithAI(candidate.id, aiText);
+      const result = await enhanceProfileWithAI(aiText);
       if (result.success) {
         setAiStatus('done');
         setAiText('');
