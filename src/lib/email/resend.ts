@@ -16,6 +16,23 @@ function getResend(): Resend {
 
 const FROM = process.env.RESEND_FROM_EMAIL ?? 'MatchPoint AI <noreply@matchpoint.ai>';
 
+/** Escapes the five characters that are significant in HTML text and attributes. */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const MAX_SUBJECT_LENGTH = 200;
+
+/** Header-safe subject: no CR/LF (header injection), collapsed whitespace, bounded length. */
+export function sanitizeSubject(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().slice(0, MAX_SUBJECT_LENGTH);
+}
+
 export interface HighScoreMatchEmailParams {
   to: string;           // candidate email
   candidateName: string;
@@ -32,19 +49,25 @@ export async function sendHighScoreMatchEmail(params: HighScoreMatchEmailParams)
   } = params;
 
   const resend = getResend();
-  const firstName = candidateName.split(' ')[0];
+  // Job and candidate fields originate from scraped postings and CVs: untrusted.
+  const firstName = escapeHtml(candidateName.split(' ')[0] ?? '');
+  const safeTitle = escapeHtml(jobTitle);
+  const safeCompany = escapeHtml(company);
+  const safeScore = escapeHtml(String(overallScore));
 
-  const subject = overallScore >= 95
-    ? `🎯 Perfect match found: ${jobTitle} at ${company}`
-    : `✨ High-score match: ${jobTitle} at ${company} (${overallScore}%)`;
+  const subject = sanitizeSubject(
+    overallScore >= 95
+      ? `🎯 Perfect match found: ${jobTitle} at ${company}`
+      : `✨ High-score match: ${jobTitle} at ${company} (${overallScore}%)`
+  );
 
   const html = `
 <!DOCTYPE html>
-<html lang="${locale}">
+<html lang="${escapeHtml(locale)}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; background: #050505; color: #e5e5e5; margin: 0; padding: 0; }
     .container { max-width: 560px; margin: 0 auto; padding: 40px 24px; }
@@ -77,21 +100,21 @@ export async function sendHighScoreMatchEmail(params: HighScoreMatchEmailParams)
       Hi ${firstName} — your AI just found a match
     </p>
 
-    <div class="score-badge">${overallScore}%</div>
+    <div class="score-badge">${safeScore}%</div>
     <p class="score-label">Overall match score</p>
 
-    <h1>${jobTitle}</h1>
-    <p class="company">${company}</p>
+    <h1>${safeTitle}</h1>
+    <p class="company">${safeCompany}</p>
 
     <div class="card">
       <p>
-        Your dimensional profile scored <strong style="color:#f59e0b">${overallScore}%</strong>
+        Your dimensional profile scored <strong style="color:#f59e0b">${safeScore}%</strong>
         across Hard Skills, Experience, Culture and Logistics — placing this role in your
         ${overallScore >= 95 ? 'top tier' : 'high-priority'} match category.
       </p>
     </div>
 
-    ${profileUrl ? `<a href="${profileUrl}" class="cta">View your matches →</a>` : ''}
+    ${profileUrl ? `<a href="${escapeHtml(profileUrl)}" class="cta">View your matches →</a>` : ''}
 
     <div class="footer">
       <p>MatchPoint AI · AI-powered talent matching · You&apos;re receiving this because your match score exceeded 90%.</p>
