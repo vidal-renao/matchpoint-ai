@@ -1,0 +1,35 @@
+{
+  "_notice": "SYNTHETIC DATA. Not real people. Not Gate 0 evidence. Used only by unit tests.",
+  "synthetic": true,
+  "extraction_valid": {
+    "full_name": "Ana Muster",
+    "email": "  ANA.MUSTER@EXAMPLE.TEST ",
+    "phone": " +41 00 000 00 00 ",
+    "top_skills": ["SQL", "Python", "Data Modelling", "Reporting"],
+    "raw_confidence": 0.82
+  },
+  "extraction_two_skills": {
+    "full_name": "Ben Beispiel",
+    "email": null,
+    "phone": null,
+    "top_skills": ["SQL", "Python"],
+    "raw_confidence": 0.5
+  },
+  "extraction_bad_email": {
+    "full_name": "Cara Probe",
+    "email": "not-an-email",
+    "phone": "",
+    "top_skills": ["TypeScript", "React", "Next.js"],
+    "raw_confidence": 1.7
+  },
+  "cv_structured_valid": {
+    "summary": "Synthetic profile for tests.",
+    "experience": [
+      { "title": "Data Analyst", "company": "Example AG", "start_date": "2019-01", "end_date": null, "highlights": ["Built dashboards"] }
+    ],
+    "education": [{ "degree": "BSc Informatics", "institution": "Example University", "year": "2016" }],
+    "languages": [{ "language": "German", "level": "B2" }],
+    "certifications": ["Example Cert"],
+    "unknown_key": "must be stripped"
+  }
+}
