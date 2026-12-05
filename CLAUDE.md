@@ -90,3 +90,7 @@ middleware.ts           ← next-intl + Supabase session refresh
 | `vidal-pro-portfolio` | Publicado | Next.js 16, next-intl, Framer Motion |
 | `Ticket System` | En desarrollo | Next.js 15, AI Triaging, DSG |
 | `vidal-standards` | Referencia | Este repositorio |
+
+
+<!-- Harness VIDAL ECOSYSTEM: instrucciones operativas en AGENTS.md -->
+@AGENTS.md
