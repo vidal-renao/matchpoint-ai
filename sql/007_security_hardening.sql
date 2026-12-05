@@ -12,6 +12,9 @@
 --         tags and user_id (no WITH CHECK, no column restriction).
 --   F-06  Agency owner UPDATE policy lacked WITH CHECK.
 --   CLAUDE.md  Audit logs must be immutable (INSERT-only).
+--   F-07  Agency policies queried agency_members from inside agency_members
+--         policies, which Postgres rejects with "infinite recursion detected".
+--         Membership is now read through SECURITY DEFINER helpers.
 --
 -- Before running on a database that already holds data, review:
 --   select count(*) from candidates where user_id is null;
@@ -58,22 +61,43 @@ create policy "applications_select_own"
   );
 
 -- ── 4. agencies ──────────────────────────────────────────────────────────────
+-- Membership lookups run as SECURITY DEFINER so they bypass RLS on
+-- agency_members. Policies that query agency_members directly recurse (F-07).
+create or replace function public.current_agency_ids()
+returns setof uuid
+language sql stable security definer set search_path = public
+as $$
+  select agency_id from agency_members where user_id = auth.uid()
+$$;
+
+create or replace function public.current_owned_agency_ids()
+returns setof uuid
+language sql stable security definer set search_path = public
+as $$
+  select agency_id from agency_members where user_id = auth.uid() and role = 'owner'
+$$;
+
+revoke execute on function public.current_agency_ids(), public.current_owned_agency_ids() from public, anon;
+grant execute on function public.current_agency_ids(), public.current_owned_agency_ids() to authenticated;
+
+drop policy if exists "agency_members_can_read_agency" on agencies;
+create policy "agency_members_can_read_agency"
+  on agencies for select
+  to authenticated
+  using (id in (select public.current_agency_ids()));
+
+drop policy if exists "agency_members_can_read_members" on agency_members;
+create policy "agency_members_can_read_members"
+  on agency_members for select
+  to authenticated
+  using (agency_id in (select public.current_agency_ids()));
+
 drop policy if exists "agency_owners_can_update" on agencies;
 create policy "agency_owners_can_update"
   on agencies for update
   to authenticated
-  using (
-    id in (
-      select agency_id from agency_members
-      where user_id = auth.uid() and role = 'owner'
-    )
-  )
-  with check (
-    id in (
-      select agency_id from agency_members
-      where user_id = auth.uid() and role = 'owner'
-    )
-  );
+  using (id in (select public.current_owned_agency_ids()))
+  with check (id in (select public.current_owned_agency_ids()));
 
 -- ── 5. anon: no direct table access on private data ─────────────────────────
 revoke all on candidates, matches, applications, notification_log,

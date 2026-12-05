@@ -6,6 +6,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ---
 
 ## [Unreleased] — Audit & MVP hardening (2026-12-05)
+- Migration 007: agency RLS policies no longer recurse on `agency_members` (F-07); membership is read through SECURITY DEFINER helpers. RLS suite (`npm run test:db`, 19 tests) added against PostgreSQL 16 with migrations 001–007.
+
 
 Audit report: [docs/qa/AUDIT-2026-12-05.md](docs/qa/AUDIT-2026-12-05.md). Authorisation rules: [docs/adr/0001-authorization-model.md](docs/adr/0001-authorization-model.md).
 
