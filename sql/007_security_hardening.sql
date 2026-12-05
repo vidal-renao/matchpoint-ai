@@ -65,14 +65,14 @@ create policy "applications_select_own"
 -- agency_members. Policies that query agency_members directly recurse (F-07).
 create or replace function public.current_agency_ids()
 returns setof uuid
-language sql stable security definer set search_path = public
+language sql stable security definer set search_path = public, pg_temp
 as $$
   select agency_id from agency_members where user_id = auth.uid()
 $$;
 
 create or replace function public.current_owned_agency_ids()
 returns setof uuid
-language sql stable security definer set search_path = public
+language sql stable security definer set search_path = public, pg_temp
 as $$
   select agency_id from agency_members where user_id = auth.uid() and role = 'owner'
 $$;

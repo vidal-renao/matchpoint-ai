@@ -214,6 +214,27 @@ describe('storage and audit (EARS-SEC-004, EARS-AUD-001)', () => {
   });
 });
 
+describe('search_path hardening (audit A-06)', () => {
+  it('a temp table named agency_members cannot shadow the membership helpers', async () => {
+    const c = new Client({ connectionString: URL_ });
+    await c.connect();
+    try {
+      await c.query('begin');
+      await c.query('set local role authenticated');
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true)`, [USER_A]);
+      await c.query('create temp table agency_members (agency_id uuid, user_id uuid, role text)');
+      await c.query(`insert into pg_temp.agency_members values ($1, $2, 'owner')`, [AGENCY_2, USER_A]);
+      const r = await c.query('select id from agencies where id = $1', [AGENCY_2]);
+      expect(r.rowCount).toBe(0);
+      const own = await c.query('select id from agencies where id = $1', [AGENCY_1]);
+      expect(own.rowCount).toBe(1);
+    } finally {
+      await c.query('rollback').catch(() => undefined);
+      await c.end();
+    }
+  });
+});
+
 describe('service role (sanity)', () => {
   it('bypasses RLS to read all candidates, as the server actions rely on', async () => {
     const r = await runAs('service_role', null, 'select id from candidates where id in ($1,$2,$3)', [CAND_A, CAND_B, CAND_ANON]);
