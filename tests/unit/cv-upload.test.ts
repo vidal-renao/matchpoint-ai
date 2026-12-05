@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   extraction: null as Record<string, unknown> | null,
   extractionError: null as Error | null,
   auditError: null as Error | null,
+  attemptAuditError: null as Error | null,
+  quotaIn: [] as { column: string; values: unknown[] }[],
+  quotaEq: [] as { column: string; value: unknown }[],
   inserts: [] as Record<string, unknown>[],
   updates: [] as Record<string, unknown>[],
   uploads: [] as { path: string; contentType: unknown }[],
@@ -29,7 +32,8 @@ vi.mock('@/lib/ai/claude', () => ({
 }));
 vi.mock('@/lib/audit/events', () => ({
   recordAuditEvent: vi.fn(async (e: Record<string, unknown>) => {
-    if (state.auditError) throw state.auditError;
+    if (e.action === 'cv.upload_attempted' && state.attemptAuditError) throw state.attemptAuditError;
+    if (e.action === 'cv.uploaded' && state.auditError) throw state.auditError;
     state.audits.push(e);
   }),
 }));
@@ -47,7 +51,8 @@ vi.mock('@/lib/supabase/service', () => {
     private isCount = false;
     constructor(private table: string) {}
     select(_c?: string, opts?: { count?: string }) { this.isCount = opts?.count === 'exact'; return this; }
-    eq() { return this; }
+    eq(column: string, value: unknown) { if (this.table === 'audit_events') state.quotaEq.push({ column, value }); return this; }
+    in(column: string, values: unknown[]) { if (this.table === 'audit_events') state.quotaIn.push({ column, values }); return this; }
     gte() { return this; }
     insert(p: Record<string, unknown>) { this.op = 'insert'; this.payload = p; return this; }
     update(p: Record<string, unknown>) { this.op = 'update'; this.payload = p; return this; }
@@ -119,6 +124,9 @@ beforeEach(() => {
   state.extraction = { ...VALID_EXTRACTION };
   state.extractionError = null;
   state.auditError = null;
+  state.attemptAuditError = null;
+  state.quotaIn = [];
+  state.quotaEq = [];
   state.inserts = [];
   state.updates = [];
   state.uploads = [];
@@ -218,7 +226,8 @@ describe('EARS-UP-001 CV upload — extraction, audit and matching', () => {
     expect(r.success).toBe(true);
     expect(r.extraction?.full_name).toBe('Ana Muster');
     expect(state.updates[0]).toMatchObject({ full_name: 'Ana Muster', processing_status: 'review_needed' });
-    expect(state.audits[0]).toMatchObject({ actorId: 'u0000001-0000-4000-a000-000000000001', action: 'cv.uploaded' });
+    expect(state.audits.map((a) => a.action)).toEqual(['cv.upload_attempted', 'cv.uploaded']);
+    expect(state.audits[1]).toMatchObject({ actorId: 'u0000001-0000-4000-a000-000000000001', action: 'cv.uploaded' });
     expect(state.afterCallbacks).toHaveLength(1);
     expect(state.matchingCalls).toHaveLength(0);
     await state.afterCallbacks[0]();
@@ -231,7 +240,7 @@ describe('EARS-UP-001 CV upload — extraction, audit and matching', () => {
     expect(r).toEqual({ success: false, error: 'We could not read this CV. Please try another file.' });
     expect(JSON.stringify(r)).not.toContain('raw text');
     expect(state.updates.at(-1)).toMatchObject({ processing_status: 'failed', failure_reason: 'Extraction failed' });
-    expect(state.audits).toHaveLength(0);
+    expect(state.audits.map((a) => a.action)).toEqual(['cv.upload_attempted']);
     expect(state.afterCallbacks).toHaveLength(0);
   });
 
@@ -248,5 +257,47 @@ describe('EARS-UP-001 CV upload — extraction, audit and matching', () => {
     expect(r.success).toBe(true);
     expect(state.uploads[0].contentType).toBe('image/png');
     expect(state.inserts[0]).toMatchObject({ cv_file_type: 'image' });
+  });
+});
+
+describe('A-03 quota counts attempts, not only successes', () => {
+  it('counts both cv.uploaded and cv.upload_attempted in the quota query', async () => {
+    await uploadAndExtractCv(form(PDF_BYTES));
+    expect(state.quotaIn).toHaveLength(1);
+    expect(state.quotaIn[0].column).toBe('action');
+    expect(state.quotaIn[0].values).toEqual(expect.arrayContaining(['cv.uploaded', 'cv.upload_attempted']));
+    expect(state.quotaEq.some((e) => e.column === 'action')).toBe(false);
+  });
+
+  it('records cv.upload_attempted even when extraction fails', async () => {
+    state.extractionError = new Error('boom');
+    const r = await uploadAndExtractCv(form(PDF_BYTES));
+    expect(r.success).toBe(false);
+    expect(state.audits).toHaveLength(1);
+    expect(state.audits[0]).toMatchObject({ actorId: 'u0000001-0000-4000-a000-000000000001', action: 'cv.upload_attempted', entityType: 'user' });
+  });
+
+  it('records the attempt before the model is called', async () => {
+    const claude = await import('@/lib/ai/claude');
+    const order: string[] = [];
+    vi.mocked(claude.requestJson).mockImplementationOnce(async () => {
+      order.push(`model(audits=${state.audits.map((a) => a.action).join(',')})`);
+      return state.extraction as never;
+    });
+    await uploadAndExtractCv(form(PDF_BYTES));
+    expect(order).toEqual(['model(audits=cv.upload_attempted)']);
+  });
+
+  it('does not record an attempt for rejected files', async () => {
+    await uploadAndExtractCv(form(TEXT_BYTES));
+    expect(state.audits).toHaveLength(0);
+  });
+
+  it('is fail-closed: no storage, no model call when the attempt cannot be recorded', async () => {
+    state.attemptAuditError = new Error('audit down');
+    const r = await uploadAndExtractCv(form(PDF_BYTES));
+    expect(r.success).toBe(false);
+    expect(state.uploads).toHaveLength(0);
+    expect(state.inserts).toHaveLength(0);
   });
 });

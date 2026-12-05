@@ -12,6 +12,7 @@ import { getServiceClient } from '@/lib/supabase/service';
 
 export type AuditAction =
   | 'cv.uploaded'
+  | 'cv.upload_attempted'
   | 'matching.completed'
   | 'application.stage_changed'
   | 'admin.elite_list_viewed';

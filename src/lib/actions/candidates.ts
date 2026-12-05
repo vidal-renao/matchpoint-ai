@@ -57,12 +57,18 @@ export async function uploadAndExtractCv(formData: FormData): Promise<UploadCvRe
 
   const supabase = getServiceClient();
 
+  // KNOWN LIMITATION (audit A-03): the count below and the attempt record
+  // written after it are not atomic. Concurrent requests can all read a count
+  // below the limit and exceed it (TOCTOU). Fixing it needs a lock or an
+  // atomic counter and is deferred to an owner decision.
+  // Note: a successful upload writes both cv.upload_attempted and cv.uploaded,
+  // so it consumes two units of MAX_UPLOADS_PER_DAY.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count, error: quotaErr } = await supabase
     .from('audit_events')
     .select('id', { count: 'exact', head: true })
     .eq('actor_id', user.id)
-    .eq('action', 'cv.uploaded')
+    .in('action', ['cv.uploaded', 'cv.upload_attempted'])
     .gte('created_at', since);
   if (quotaErr) {
     console.error('[uploadAndExtractCv] quota check:', quotaErr.message);
@@ -71,6 +77,22 @@ export async function uploadAndExtractCv(formData: FormData): Promise<UploadCvRe
   if ((count ?? 0) >= MAX_UPLOADS_PER_DAY) {
     return { success: false, error: 'Daily upload limit reached. Please try again tomorrow.' };
   }
+
+  // Count the attempt before any paid model call, so failed extractions use quota too.
+  // Fail-closed, like cv.uploaded: no recorded attempt, no processing.
+  try {
+    await recordAuditEvent({
+      actorId: user.id,
+      action: 'cv.upload_attempted',
+      entityType: 'user',
+      entityId: user.id,
+      metadata: { file_type: detected, size_bytes: file.size },
+    });
+  } catch (err) {
+    console.error('[uploadAndExtractCv] audit:', err instanceof Error ? err.message : err);
+    return { success: false, error: 'Upload temporarily unavailable. Please try again later.' };
+  }
+
   const storagePath = `cvs/${user.id}/${Date.now()}_${toStorageName(file.name)}`;
 
   const { error: uploadErr } = await supabase.storage
