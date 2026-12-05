@@ -19,9 +19,10 @@
 | 2026-12-05 | `98759a1` | T3 motor de matching con dobles. |
 | 2026-12-05 | `8fa791b` | T4 subida de CV con dobles. |
 | 2026-12-05 | `f9c4f66` | T5 autorización de acciones con dobles. Corrige tipos de T3/T4. |
-| 2026-12-05 | `896ae5c` | `docs/qa/PHASE-1-QA.md`, CHANGELOG, MEMORY. |
+| 2026-12-05 | `896ae5c`, `3e78d0d` | T6 documentación. |
+| 2026-12-05 | `7ff25dc`, `7fa8ca3`, `0c70427`, `551e300`, `c7d402f`, `73a6119`, `f0e2805` | Correcciones de auditoría A-06, A-07, A-09, A-02, A-03, A-08 y ajuste de cuota. Ver `docs/qa/PHASE-1-QA.md` §8. | `docs/qa/PHASE-1-QA.md`, CHANGELOG, MEMORY. |
 
-Verificación global al cierre de T5: `npx vitest run` 143/143; `npm run test:db` 19/19; `npx tsc --noEmit` exit 0; `npm run build` exit 0. Siete mutaciones detectadas y revertidas.
+Verificación global tras correcciones de auditoría: `npx vitest run` 154/154; `npm run test:db` 21/21; `npx tsc --noEmit` exit 0. Build verificado al cierre de T5 (exit 0).
 
 Comandos de referencia:
 - `npx vitest run`
@@ -32,9 +33,15 @@ Comandos de referencia:
 - Autorización de agencias mediante funciones `SECURITY DEFINER` (ADR 0001, migración 007).
 - La migración 007 no se aplica a ningún entorno real sin autorización explícita.
 
-## Preguntas abiertas nuevas (QA fase 1)
+## Decisiones abiertas del propietario (auditoría)
+- A-01: exposición de candidatos a agencias, alta de agencias, límites de ofertas y trial.
+- A-05: revisión humana antes de emparejar o marcar `ready_for_hire` (HITL).
+- A-04 y A-10: retención de CVs huérfanos y supresión de perfiles antiguos.
+- TOCTOU de la cuota de subidas (requiere lock o contador atómico).
 - `getAgencyCandidates` permite leer candidatos a rol `viewer`. ¿Es intencionado?
-- `getAgencyForUser` usa `.limit(1)` sin orden: usuario con varias agencias obtiene una arbitraria.
+- `getAgencyForUser` usa `.limit(1)` sin orden (usuario con varias agencias).
+- Transferencias fuera de Suiza (CV a Anthropic; nombre a WhatsApp).
+- Supabase real: revisar `pg_policies` de `storage` y la configuración de Confirm email antes de aplicar 007.
 
 ## Bloqueos y pendientes del propietario
 - P-01: aplicar 007 a Supabase real y revisar `candidates` con `user_id IS NULL`.
@@ -44,7 +51,7 @@ Comandos de referencia:
 - P-07: coste de re-ejecución del matching.
 
 ## Siguiente paso
-1. Decidir si se aplica la migración 007 a Supabase (P-01), con revisión de `user_id IS NULL`.
-2. Responder las preguntas abiertas de agencias.
+1. Decidir si se aplica la migración 007 a Supabase (P-01), con revisión de `user_id IS NULL`, `pg_policies` de storage y Confirm email.
+2. Responder las decisiones abiertas de auditoría (sección anterior).
 3. E2E con Playwright y contratos reales (P-08), solo con autorización de credenciales.
 4. Gate 0 y Gate 1 antes de cualquier despliegue.

@@ -119,3 +119,29 @@ TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/matchpoint_test npm run te
 npx tsc --noEmit                                  # exit 0
 npm run build                                     # exit 0
 ```
+
+---
+
+## 8. Auditoría independiente post-fase (Opus 5.5, lectura) y correcciones
+
+Auditoría realizada por un subagente Opus 5.5 en solo lectura, con revisión de código y comandos. Las correcciones las implementó un subagente Sonnet 5.5 con TDD, y yo verifiqué los resultados y corregí el cálculo de cuota.
+
+| ID | Severidad | Estado | Commit | Corrección o motivo |
+|---|---|---|---|---|
+| A-01 | Crítica | **Pending (decisión del propietario)** | — | Cualquier usuario crea agencias sin límite ni aprobación; los candidatos emparejados se exponen con contacto completo; `active_jobs_limit`/`trial` no se aplican. Requiere decidir exposición, alta y límites. |
+| A-02 | Media | Verified | `551e300` | Escape HTML en plantilla de email y saneado del asunto (CR/LF, 200 caracteres). |
+| A-03 | Media | Verified (parcial) | `c7d402f`, `f0e2805` | Los intentos fallidos cuentan para la cuota (`cv.upload_attempted`, fail-closed). **TOCTOU pendiente**: la comprobación y el registro no son atómicos (decisión del propietario). |
+| A-04 | Media | **Pending (decisión)** | — | Retención de CVs huérfanos y perfiles fallidos. |
+| A-05 | Media | **Pending (decisión, HITL)** | — | El emparejamiento y la etiqueta `ready_for_hire` se disparan sin revisión humana. |
+| A-06 | Baja | Verified | `7ff25dc` | `search_path = public, pg_temp`. Test: tabla temporal `agency_members` no altera la visibilidad (RED confirmado, GREEN 21/21). |
+| A-07 | Media | Verified (guarda de regresión) | `7fa8ca3` | 007 elimina `cv_upload_auth` y `cv_read_own` si existen. El shim no las crea; se verificó que el test falla si existen. **Revisar `pg_policies` en Supabase real antes de aplicar.** |
+| A-08 | Media | Verified | `73a6119` | Admin requiere `email_confirmed_at` (test RED→GREEN). Depende de la configuración real de Auth. |
+| A-09 | Baja | Verified | `0c70427` | Los errores de IA registran solo clase (`parse`) o rutas de `schema`, no texto del modelo (RED confirmado con `Maria`). |
+| A-10 | Baja | **Pending (decisión)** | — | Perfiles anteriores siguen emparejados y visibles; falta supresión. |
+
+**Verificación tras las correcciones (ejecutada por mí):**
+- `npx vitest run`: 9 ficheros, **154/154**.
+- `npm run test:db` con 001–007: **21/21**.
+- `npx tsc --noEmit`: exit 0.
+
+**Decisiones para el propietario:** A-01, A-04, A-05, A-10, TOCTOU de la cuota, transferencias fuera de Suiza (CV a Anthropic, nombre a WhatsApp), y auditoría de Supabase real (`pg_policies` de storage y configuración de Confirm email).
