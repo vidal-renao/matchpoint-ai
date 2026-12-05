@@ -47,11 +47,13 @@ sql/003_seed_jobs_multisector.sql   # optional demo data
 sql/004_indeed_jobs.sql
 sql/005_agencies.sql
 sql/006_fix_schema.sql
-sql/007_security_hardening.sql      # RLS tightening, private bucket, audit_events
+sql/007_security_hardening.sql      # Moves tables to schema matchpoint, RLS tightening, private bucket, audit_events
 ```
 
 Run 007 in a **test project first**. Before running it on a database with data, check
-`select count(*) from candidates where user_id is null;` (see `docs/qa/AUDIT-2026-12-05.md`, P-09).
+`select count(*) from matchpoint.candidates where user_id is null;` (see `docs/qa/AUDIT-2026-12-05.md`, P-09; run it after 007, or use `public.candidates` before).
+
+**Schema `matchpoint`.** The app queries the Postgres schema `matchpoint` (migration 007 creates it and moves the tables from `public`; it is re-runnable). The Supabase project must have `matchpoint` added under **Settings → API → Exposed schemas** before the app works; otherwise PostgREST rejects every request. Storage is unaffected by this setting.
 
 ### 3. Storage bucket
 The bucket is `matchpoint-cvs` (created manually; see the comment block in `001_initial_schema.sql`). Verify it exists in **Storage → Buckets**.

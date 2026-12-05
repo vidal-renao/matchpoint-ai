@@ -214,10 +214,12 @@ sql/002_applications.sql         # Applications pipeline + notification_log
 sql/004_indeed_jobs.sql          # Real Swiss market jobs + apply_url column
 sql/005_agencies.sql             # Multi-tenant agency workspaces
 sql/006_fix_schema.sql           # Schema fixes (match_id, salary_period)
-sql/007_security_hardening.sql   # RLS tightening, private CV bucket, audit_events
+sql/007_security_hardening.sql   # Moves tables to schema matchpoint, RLS tightening, private CV bucket, audit_events
 
 # Optional demo data: sql/003_seed_jobs_multisector.sql
 ```
+
+> The app uses the Postgres schema `matchpoint` (all clients pass `db.schema = 'matchpoint'`, see `src/lib/supabase/config.ts`). Migration 007 creates it and moves the tables out of `public`. Before the app works, add `matchpoint` under **Settings → API → Exposed schemas** in the Supabase dashboard.
 
 ### 4. Run locally
 

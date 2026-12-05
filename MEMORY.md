@@ -21,6 +21,7 @@
 | 2026-12-05 | `f9c4f66` | T5 autorización de acciones con dobles. Corrige tipos de T3/T4. |
 | 2026-12-05 | `896ae5c`, `3e78d0d` | T6 documentación. |
 | 2026-12-05 | `7ff25dc`, `7fa8ca3`, `0c70427`, `551e300`, `c7d402f`, `73a6119`, `f0e2805` | Correcciones de auditoría A-06, A-07, A-09, A-02, A-03, A-08 y ajuste de cuota. Ver `docs/qa/PHASE-1-QA.md` §8. | `docs/qa/PHASE-1-QA.md`, CHANGELOG, MEMORY. |
+| 2026-12-05 | pendiente | Esquema `matchpoint`: 007 mueve tablas desde public (idempotente); clientes Supabase con `db.schema`; test:db 23/23 con 007 en el flujo; vitest 158/158; tsc exit 0. Requiere `matchpoint` en Exposed schemas (Settings → API). |
 
 Verificación global tras correcciones de auditoría: `npx vitest run` 154/154; `npm run test:db` 21/21; `npx tsc --noEmit` exit 0. Build verificado al cierre de T5 (exit 0).
 
