@@ -4,7 +4,7 @@
 set -euo pipefail
 ADMIN_URL="${DB_ADMIN_URL:-postgres://postgres@127.0.0.1:55432/postgres}"
 DB_NAME="${DB_NAME:-matchpoint_test}"
-MIGRATIONS="${MIGRATIONS:-001_initial_schema 002_applications 003_seed_jobs_multisector 004_indeed_jobs 005_agencies 006_fix_schema}"
+MIGRATIONS="${MIGRATIONS:-001_initial_schema 002_applications 003_seed_jobs_multisector 004_indeed_jobs 005_agencies 006_fix_schema 007_security_hardening}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BASE_URL="${ADMIN_URL%/*}"
 
