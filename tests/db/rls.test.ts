@@ -198,6 +198,15 @@ describe('storage and audit (EARS-SEC-004, EARS-AUD-001)', () => {
     expect(r.rows[0].public).toBe(false);
   });
 
+  it('no storage.objects policy grants access to authenticated or anon (audit A-07)', async () => {
+    const r = await admin.query(
+      `select policyname from pg_policies
+        where schemaname = 'storage' and tablename = 'objects'
+          and (roles @> '{authenticated}' or roles @> '{anon}' or roles @> '{public}')`
+    );
+    expect(r.rows).toEqual([]);
+  });
+
   it('audit_events exists, is hidden from browser roles, and accepts service-role inserts', async () => {
     const hidden = await runAs('authenticated', USER_A, 'select id from audit_events');
     expect(noAccess(hidden)).toBe(true);

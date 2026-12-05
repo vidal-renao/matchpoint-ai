@@ -106,6 +106,13 @@ revoke all on candidates, matches, applications, notification_log,
 -- ── 6. CV storage: bucket must be private (access is via service role) ──────
 update storage.buckets set public = false where id = 'matchpoint-cvs';
 
+-- The commented snippet in 001_initial_schema.sql would let any signed-in user
+-- write to (and, for cv_read_own, read) the CV bucket from the browser. CV
+-- access is service-role only, so no policy for anon/authenticated may exist
+-- on storage.objects (audit A-07). No replacement policy is created.
+drop policy if exists "cv_upload_auth" on storage.objects;
+drop policy if exists "cv_read_own" on storage.objects;
+
 -- ── 7. Append-only audit log ─────────────────────────────────────────────────
 create table if not exists audit_events (
   id           uuid primary key default gen_random_uuid(),
