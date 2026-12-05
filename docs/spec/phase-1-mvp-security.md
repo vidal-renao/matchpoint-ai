@@ -1,6 +1,6 @@
 # Especificación EARS — Fase 1: MVP seguro de MatchPoint AI
 
-- **Estado:** Proposed — **PENDIENTE DE APROBACIÓN DEL PROPIETARIO** (Gate de especificación). No autoriza implementación hasta aprobarse.
+- **Estado:** Approved por el propietario ("Aprobado"). Implementada en T1–T5; ver `docs/qa/PHASE-1-QA.md`.
 - **Rama:** `ccr-58ba7e0f-7hb9v6`
 - **Base de referencia:** `docs/qa/AUDIT-2026-12-05.md` (hallazgos F-xx y pendientes P-xx), `docs/adr/0001-authorization-model.md`.
 - **Datos:** todos los ejemplos y fixtures son **sintéticos**. No hay datos reales validados (Gate 0 abierto).

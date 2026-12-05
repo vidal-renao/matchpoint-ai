@@ -1,6 +1,6 @@
 # Plan técnico — Fase 1: MVP seguro
 
-- **Estado:** Proposed — **PENDIENTE DE APROBACIÓN DEL PROPIETARIO** (depende de `docs/spec/phase-1-mvp-security.md`).
+- **Estado:** Approved por el propietario. Ejecutado T1–T6; evidencias en `docs/qa/PHASE-1-QA.md`.
 - **Rama:** `ccr-58ba7e0f-7hb9v6`
 
 ## 1. Arquitectura afectada

@@ -5,9 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased] — Audit & MVP hardening (2026-12-05)
-- Migration 007: agency RLS policies no longer recurse on `agency_members` (F-07); membership is read through SECURITY DEFINER helpers. RLS suite (`npm run test:db`, 19 tests) added against PostgreSQL 16 with migrations 001–007.
+## [Unreleased] — Phase 1: MVP security (2026-12-05)
+Spec and plan approved by the owner. Evidence: [docs/qa/PHASE-1-QA.md](docs/qa/PHASE-1-QA.md).
 
+- Migration 007: agency RLS policies no longer recurse on `agency_members` (F-07); membership is read through `SECURITY DEFINER` helpers.
+- RLS suite: 19 tests against PostgreSQL 16 (`npm run test:db`). RED against 001–006 (12 failing), GREEN with 001–007.
+- Unit suite: 143 tests (schemas, matching engine, CV upload, action authorisation) using doubles. Several mutations checked to confirm the tests catch regressions.
+- Tests are characterisation tests for the existing code, except the RLS suite, which was RED first.
+- Not applied to any Supabase project. Not deployed. Gate 0 and Gate 1 open.
+
+---
+
+## [Unreleased] — Audit & MVP hardening (2026-12-05)
 
 Audit report: [docs/qa/AUDIT-2026-12-05.md](docs/qa/AUDIT-2026-12-05.md). Authorisation rules: [docs/adr/0001-authorization-model.md](docs/adr/0001-authorization-model.md).
 
