@@ -44,6 +44,9 @@ export interface JsonRequest<T> {
  */
 export async function requestJson<T>(req: JsonRequest<T>): Promise<T> {
   const anthropic = getAnthropic();
+  // Model output derives from a CV (personal data). Never log or return
+  // parser/Zod messages: they can quote fragments of it (audit A-09). Only the
+  // error class and, for schema errors, the issue paths are kept.
   let lastReason = 'unknown';
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -63,9 +66,10 @@ export async function requestJson<T>(req: JsonRequest<T>): Promise<T> {
       const parsed = extractJsonObject(block.text);
       const result = req.schema.safeParse(parsed);
       if (result.success) return result.data;
-      lastReason = `schema: ${result.error.issues[0]?.message ?? 'invalid'}`;
-    } catch (err) {
-      lastReason = err instanceof Error ? err.message : 'parse error';
+      const paths = result.error.issues.map((i) => i.path.join('.') || '(root)');
+      lastReason = `schema: ${[...new Set(paths)].join(', ')}`;
+    } catch {
+      lastReason = 'parse';
     }
   }
 
