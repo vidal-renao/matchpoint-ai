@@ -268,6 +268,31 @@ describe('schema matchpoint', () => {
   });
 });
 
+describe('RLS is the last line of defence (schema usage granted to anon)', () => {
+  // Normally anon has no USAGE on schema matchpoint and no table privileges, so denial
+  // comes from the schema and grants. This test grants USAGE and SELECT inside a
+  // transaction that is rolled back, so only RLS can explain zero rows.
+  it('anon with USAGE on matchpoint still sees no candidate, match, application or agency rows', async () => {
+    const c = new Client({ connectionString: URL_ });
+    await c.connect();
+    try {
+      await c.query('begin');
+      await c.query('grant usage on schema matchpoint to anon');
+      await c.query('grant select on matchpoint.candidates, matchpoint.matches, matchpoint.applications, matchpoint.agencies, matchpoint.agency_members to anon');
+      await c.query('set local role anon');
+      const counts: Record<string, number> = {};
+      for (const t of ['candidates', 'matches', 'applications', 'agencies', 'agency_members']) {
+        const r = await c.query(`select count(*)::int as n from matchpoint.${t}`);
+        counts[t] = r.rows[0].n as number;
+      }
+      expect(counts).toEqual({ candidates: 0, matches: 0, applications: 0, agencies: 0, agency_members: 0 });
+    } finally {
+      await c.query('rollback').catch(() => undefined);
+      await c.end();
+    }
+  });
+});
+
 describe('service role (sanity)', () => {
   it('bypasses RLS to read all candidates, as the server actions rely on', async () => {
     const r = await runAs('service_role', null, 'select id from matchpoint.candidates where id in ($1,$2,$3)', [CAND_A, CAND_B, CAND_ANON]);
