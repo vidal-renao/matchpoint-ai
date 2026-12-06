@@ -74,12 +74,26 @@ export function AgencyDashboard({ agency, jobs, candidates, locale }: Props) {
             </span>
           </p>
         </div>
-        <a
-          href={`/${locale}/agency/jobs/new`}
-          className="shrink-0 px-5 py-2.5 rounded-xl bg-accent text-base-dark font-medium hover:bg-accent-hover transition-all text-sm"
-        >
-          + Post a job
-        </a>
+        <div className="flex items-center gap-2">
+          <a
+            href={`/${locale}/agency/settings`}
+            className="shrink-0 px-4 py-2.5 rounded-xl border border-border-subtle text-text-muted text-sm hover:text-text hover:bg-surface-raised transition-all"
+          >
+            Settings
+          </a>
+          <a
+            href={`/${locale}/agency/billing`}
+            className="shrink-0 px-4 py-2.5 rounded-xl border border-border-subtle text-text-muted text-sm hover:text-text hover:bg-surface-raised transition-all"
+          >
+            Billing
+          </a>
+          <a
+            href={`/${locale}/agency/jobs/new`}
+            className="shrink-0 px-5 py-2.5 rounded-xl bg-accent text-base-dark font-medium hover:bg-accent-hover transition-all text-sm"
+          >
+            + Post a job
+          </a>
+        </div>
       </div>
 
       {/* Stats */}
@@ -105,16 +119,24 @@ export function AgencyDashboard({ agency, jobs, candidates, locale }: Props) {
             <a href={`/${locale}/agency/jobs/new`} className="text-xs text-accent hover:underline">+ Post new</a>
           </div>
           <div className="flex flex-col gap-1">
-            {jobs.slice(0, 5).map((job) => (
+            {jobs.slice(0, 8).map((job) => (
               <div key={job.id} className="flex items-center justify-between text-sm py-1.5 border-b border-border-subtle last:border-0">
                 <span className="text-text-muted">{job.title} · <span className="text-text-dim">{job.company}</span></span>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${job.status === 'active' ? 'bg-success/10 text-success' : 'bg-surface-raised text-text-dim'}`}>
-                  {job.status}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs px-2 py-0.5 rounded-full ${job.status === 'active' ? 'bg-success/10 text-success' : 'bg-surface-raised text-text-dim'}`}>
+                    {job.status}
+                  </span>
+                  <a
+                    href={`/${locale}/agency/jobs/${job.id}/edit`}
+                    className="text-xs text-text-dim hover:text-text-muted transition-colors"
+                  >
+                    Edit
+                  </a>
+                </div>
               </div>
             ))}
-            {jobs.length > 5 && (
-              <p className="text-xs text-text-dim mt-1">+{jobs.length - 5} more jobs</p>
+            {jobs.length > 8 && (
+              <p className="text-xs text-text-dim mt-1">+{jobs.length - 8} more jobs</p>
             )}
           </div>
         </div>
