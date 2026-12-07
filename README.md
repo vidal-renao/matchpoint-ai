@@ -185,29 +185,81 @@ NEXT_PUBLIC_ADMIN_EMAILS=admin@yourdomain.com
 
 ### 3. Database setup
 
-Run the SQL migration files **in order** in your Supabase SQL Editor:
+**Option A — single file (recommended):**
 
-```bash
-sql/001_initial_schema.sql    # Core tables, RLS policies, storage bucket
+Paste the contents of `sql/schema.sql` into your Supabase SQL Editor and run it.
+This file contains all schema migrations concatenated in order (excludes seed data).
+
+**Option B — file by file, in this exact order:**
+
+```
+sql/001_initial_schema.sql    # Core tables, RLS, pgvector, storage bucket
 sql/002_applications.sql      # Applications pipeline + notification_log
-sql/004_indeed_jobs.sql       # Real Swiss market jobs + apply_url column
 sql/005_agencies.sql          # Multi-tenant agency workspaces
 sql/006_fix_schema.sql        # Schema fixes
 sql/007_stripe_billing.sql    # Stripe customer + subscription columns
+sql/008_team_invites.sql      # Agency team invitations
 ```
 
-### 4. Configure Stripe webhook
+> Optional seed data: `sql/003_seed_jobs_multisector.sql` + `sql/004_indeed_jobs.sql`
+> (50+ real Swiss market jobs — good for demos)
+
+### 4. Create Stripe products
+
+In [Stripe Dashboard → Products](https://dashboard.stripe.com/products), create two recurring prices:
+
+| Product | Price | Billing | Copy the `price_...` ID into |
+|---|---|---|---|
+| **MatchPoint Starter** | €199 / month | Recurring | `STRIPE_STARTER_PRICE_ID` |
+| **MatchPoint Growth** | €599 / month | Recurring | `STRIPE_GROWTH_PRICE_ID` |
+
+### 5. Configure Stripe webhook (local dev)
 
 ```bash
+npm install -g stripe     # or: brew install stripe/stripe-cli/stripe
+stripe login
 stripe listen --forward-to localhost:3000/api/webhooks/stripe
+# Copy the whsec_... secret shown → paste into STRIPE_WEBHOOK_SECRET
 ```
 
-### 5. Run locally
+**Production webhook** (Vercel): add `https://yourdomain.com/api/webhooks/stripe` in
+[Stripe Dashboard → Webhooks](https://dashboard.stripe.com/webhooks). Enable events:
+`checkout.session.completed`, `customer.subscription.updated`,
+`customer.subscription.deleted`, `invoice.payment_failed`.
+
+### 6. Run locally
 
 ```bash
 npm run dev
-# → http://localhost:3000
+# → http://localhost:3000/es
 ```
+
+---
+
+## Deploy to Vercel
+
+```bash
+npm i -g vercel
+vercel                   # follow the prompts; framework auto-detected
+```
+
+Then add all variables from `.env.example` in
+[Vercel Dashboard → Settings → Environment Variables](https://vercel.com/dashboard).
+
+Change `NEXT_PUBLIC_APP_URL` to your production URL (e.g. `https://matchpoint.ai`).
+
+### Quick checklist before going live
+
+- [ ] All 6 SQL migrations applied in Supabase
+- [ ] Supabase Auth → Email enabled + "Confirm email" configured
+- [ ] Supabase Storage bucket `cv-uploads` exists (created by migration 001)
+- [ ] Stripe products created, price IDs in env vars
+- [ ] Stripe production webhook pointing to `https://yourdomain.com/api/webhooks/stripe`
+- [ ] `NEXT_PUBLIC_APP_URL` set to the real domain
+- [ ] `ADMIN_EMAILS` set to your admin email(s)
+- [ ] `ANTHROPIC_API_KEY` valid and has balance
+- [ ] (Optional) Resend domain verified for email sending
+- [ ] (Optional) Twilio WhatsApp sandbox / production number configured
 
 ---
 

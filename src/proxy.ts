@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 const LOCALES = ['es', 'en', 'de', 'it'];
 const PROTECTED_SEGMENTS = ['/upload', '/profile', '/matches', '/applications', '/admin', '/agency'];
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const response = NextResponse.next({ request });
 
