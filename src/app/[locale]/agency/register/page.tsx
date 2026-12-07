@@ -13,10 +13,12 @@ export const metadata: Metadata = {
 
 interface Props {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ plan?: string }>;
 }
 
-export default async function AgencyRegisterPage({ params }: Props) {
+export default async function AgencyRegisterPage({ params, searchParams }: Props) {
   const { locale: raw } = await params;
+  const { plan } = await searchParams;
   const locale = ((['en', 'es', 'de', 'it'].includes(raw) ? raw : 'es')) as Locale;
 
   // Must be logged in
@@ -51,7 +53,7 @@ export default async function AgencyRegisterPage({ params }: Props) {
             <span className="text-xs text-text-dim">No credit card required · 5 active jobs included</span>
           </div>
 
-          <AgencyRegisterForm locale={locale} />
+          <AgencyRegisterForm locale={locale} plan={plan} />
         </div>
       </div>
     </>

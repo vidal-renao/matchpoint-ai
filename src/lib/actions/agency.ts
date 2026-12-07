@@ -590,6 +590,233 @@ export async function getAgencyBySlug(slug: string): Promise<Agency | null> {
 }
 
 // ---------------------------------------------------------------------------
+// Team management
+// ---------------------------------------------------------------------------
+
+export interface TeamMember {
+  id: string;
+  user_id: string;
+  role: 'owner' | 'recruiter' | 'viewer';
+  email: string | null;
+  created_at: string;
+}
+
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface GetTeamResult {
+  members: TeamMember[];
+  invitations: PendingInvitation[];
+}
+
+export async function getTeamMembers(agencyId: string): Promise<GetTeamResult> {
+  try {
+    const supabase = getSupabase();
+
+    const { data: members } = await supabase
+      .from('agency_members')
+      .select('id, user_id, role, created_at')
+      .eq('agency_id', agencyId)
+      .order('created_at', { ascending: true });
+
+    // Fetch emails from auth.users via service role
+    const userIds = (members ?? []).map((m: { user_id: string }) => m.user_id);
+    const emailMap = new Map<string, string>();
+    if (userIds.length > 0) {
+      const { data: users } = await supabase.auth.admin.listUsers();
+      for (const u of users?.users ?? []) {
+        if (userIds.includes(u.id)) emailMap.set(u.id, u.email ?? '');
+      }
+    }
+
+    const { data: invitations } = await supabase
+      .from('agency_invitations')
+      .select('id, email, role, expires_at, created_at')
+      .eq('agency_id', agencyId)
+      .is('accepted_at', null)
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: false });
+
+    return {
+      members: (members ?? []).map((m: { id: string; user_id: string; role: string; created_at: string }) => ({
+        ...m,
+        role: m.role as 'owner' | 'recruiter' | 'viewer',
+        email: emailMap.get(m.user_id) ?? null,
+      })),
+      invitations: (invitations ?? []) as PendingInvitation[],
+    };
+  } catch {
+    return { members: [], invitations: [] };
+  }
+}
+
+export interface InviteResult {
+  success: boolean;
+  error?: string;
+}
+
+export async function inviteTeamMember(
+  agencyId: string,
+  email: string,
+  role: 'recruiter' | 'viewer'
+): Promise<InviteResult> {
+  try {
+    const sessionClient = await createServerClient();
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (!user) return { success: false, error: 'Not authenticated.' };
+
+    const supabase = getSupabase();
+
+    const { data: member } = await supabase
+      .from('agency_members')
+      .select('role')
+      .eq('agency_id', agencyId)
+      .eq('user_id', user.id)
+      .single();
+    if (!member || member.role !== 'owner') return { success: false, error: 'Only owners can invite members.' };
+
+    const { data: agency } = await supabase
+      .from('agencies')
+      .select('name')
+      .eq('id', agencyId)
+      .single();
+
+    // Upsert invitation (refresh if already invited)
+    const { data: invite, error } = await supabase
+      .from('agency_invitations')
+      .upsert({
+        agency_id: agencyId,
+        email: email.toLowerCase().trim(),
+        role,
+        invited_by: user.id,
+        accepted_at: null,
+        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      }, { onConflict: 'agency_id,email' })
+      .select('token')
+      .single();
+
+    if (error || !invite) return { success: false, error: error?.message ?? 'Failed to create invitation.' };
+
+    // Send invite email if Resend is configured
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
+    const inviteUrl = `${appUrl}/join/${invite.token}`;
+
+    if (process.env.RESEND_API_KEY) {
+      const { Resend } = await import('resend');
+      const resend = new Resend(process.env.RESEND_API_KEY);
+      await resend.emails.send({
+        from: process.env.RESEND_FROM_EMAIL ?? 'noreply@matchpoint.ai',
+        to: email,
+        subject: `You're invited to join ${agency?.name ?? 'an agency'} on MatchPoint AI`,
+        html: `
+          <p>You have been invited to join <strong>${agency?.name}</strong> as a <strong>${role}</strong> on MatchPoint AI.</p>
+          <p><a href="${inviteUrl}" style="background:#f59e0b;color:#000;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;">Accept invitation</a></p>
+          <p style="color:#666;font-size:12px;">This link expires in 7 days. If you don't have an account, you'll be asked to create one first.</p>
+        `,
+      });
+    }
+
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  }
+}
+
+export async function acceptInvitation(token: string): Promise<{ success: boolean; agencyId?: string; locale?: string; error?: string }> {
+  try {
+    const sessionClient = await createServerClient();
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (!user) return { success: false, error: 'You must be logged in to accept an invitation.' };
+
+    const supabase = getSupabase();
+
+    const { data: invite } = await supabase
+      .from('agency_invitations')
+      .select('*')
+      .eq('token', token)
+      .is('accepted_at', null)
+      .gt('expires_at', new Date().toISOString())
+      .single();
+
+    if (!invite) return { success: false, error: 'Invitation not found or has expired.' };
+
+    // Check not already a member
+    const { data: existing } = await supabase
+      .from('agency_members')
+      .select('id')
+      .eq('agency_id', invite.agency_id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (existing) return { success: false, error: 'You are already a member of this agency.' };
+
+    await supabase.from('agency_members').insert({
+      agency_id: invite.agency_id,
+      user_id: user.id,
+      role: invite.role,
+    });
+
+    await supabase
+      .from('agency_invitations')
+      .update({ accepted_at: new Date().toISOString() })
+      .eq('id', invite.id);
+
+    return { success: true, agencyId: invite.agency_id };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  }
+}
+
+export async function removeMember(agencyId: string, memberId: string): Promise<InviteResult> {
+  try {
+    const sessionClient = await createServerClient();
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (!user) return { success: false, error: 'Not authenticated.' };
+
+    const supabase = getSupabase();
+
+    const { data: requester } = await supabase
+      .from('agency_members')
+      .select('role')
+      .eq('agency_id', agencyId)
+      .eq('user_id', user.id)
+      .single();
+    if (!requester || requester.role !== 'owner') return { success: false, error: 'Only owners can remove members.' };
+
+    const { data: target } = await supabase
+      .from('agency_members')
+      .select('role')
+      .eq('id', memberId)
+      .single();
+    if (target?.role === 'owner') return { success: false, error: 'Cannot remove the agency owner.' };
+
+    await supabase.from('agency_members').delete().eq('id', memberId);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  }
+}
+
+export async function cancelInvitation(invitationId: string): Promise<InviteResult> {
+  try {
+    const sessionClient = await createServerClient();
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (!user) return { success: false, error: 'Not authenticated.' };
+
+    const supabase = getSupabase();
+    await supabase.from('agency_invitations').delete().eq('id', invitationId);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Require agency membership (use in server components)
 // ---------------------------------------------------------------------------
 

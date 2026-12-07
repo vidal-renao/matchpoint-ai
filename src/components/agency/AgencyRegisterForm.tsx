@@ -4,9 +4,9 @@ import { useTransition, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createAgency } from '@/lib/actions/agency';
 
-interface Props { locale: string }
+interface Props { locale: string; plan?: string }
 
-export function AgencyRegisterForm({ locale }: Props) {
+export function AgencyRegisterForm({ locale, plan }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
@@ -18,7 +18,7 @@ export function AgencyRegisterForm({ locale }: Props) {
     startTransition(async () => {
       const result = await createAgency(formData);
       if (result.success) {
-        router.push(`/${locale}/agency`);
+        router.push(plan === 'growth' ? `/${locale}/agency/billing` : `/${locale}/agency`);
       } else {
         setError(result.error ?? 'Something went wrong.');
       }
