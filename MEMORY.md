@@ -53,7 +53,8 @@ Comandos de referencia:
 
 ## Estado en Supabase (2026-12-07)
 - Proyecto `upuhppsbolpdpaighzfq`: migración 007 aplicada (`matchpoint_007_security_hardening`). Tablas en schema `matchpoint`. Copias de respaldo en `matchpoint_backup_20261205` y `matchpoint_backup_20261207`.
-- **Pendiente:** añadir `matchpoint` en Settings → API → Exposed schemas (no se puede hacer desde MCP). Sin eso, la app no accede a las tablas.
+- Exposición de `matchpoint` en Settings → API → Exposed schemas: confirmada por el propietario (2026-12-07). No verificada por el agente.
+- **Pendiente:** prueba E2E real contra la API y decisión sobre candidatos sin `user_id` (P-05).
 - Detalle en `docs/qa/PHASE-1-QA.md` §9.
 
 ## Siguiente paso

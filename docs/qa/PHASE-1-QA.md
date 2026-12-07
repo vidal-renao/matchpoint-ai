@@ -165,7 +165,7 @@ Proyecto: `vidal-renao's Project` (`upuhppsbolpdpaighzfq`), compartido con otros
 | Recuentos tras la migración | Sin cambios | **Verified** |
 | Bucket `matchpoint-cvs` | `public = false` | **Verified** |
 | Advisor de seguridad: `search_path` de `audit_events_reject_mutation` | Corregido (`pg_catalog, pg_temp`); también en repositorio | **Verified** |
-| Exposición del schema `matchpoint` en la API | **No aplicada.** La configuración de schemas expuestos no está en SQL (la lista no aparece en la configuración de `authenticator`) y no hay herramienta MCP para cambiarla. Hay que añadir `matchpoint` en Settings → API → Exposed schemas, sin sustituir la lista existente. | **Pending (acción del propietario)** |
+| Exposición del schema `matchpoint` en la API | Confirmada por el propietario en el panel (*Exposed schemas*, 2026-12-07). **No verificada por el agente** (sin acceso a supabase.co desde el contenedor). Prueba de referencia: `GET /rest/v1/candidates` con `Accept-Profile: matchpoint` y clave publicable; debe devolver `[]` con `anon`. |
 
 **Avisos del advisor que no son de MatchPoint:** SECURITY DEFINER ejecutables por `anon` o `authenticated` en `reservafacil`, `flowpilot`, `jobpilot` y `public.bill_*`; protección de contraseñas filtradas desactivada en Auth (ajuste del panel, afecta también a MatchPoint). Son de otros subproyectos o de configuración de Auth; no los he tocado.
 
