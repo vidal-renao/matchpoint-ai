@@ -8,16 +8,31 @@ import { JobFilters } from '@/components/jobs/JobFilters';
 import type { Locale } from '@/lib/i18n';
 import type { Metadata } from 'next';
 
-export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+const BASE = process.env.NEXT_PUBLIC_APP_URL ?? 'https://matchpoint.ai';
+const LOCALES = ['es', 'en', 'de', 'it'] as const;
+
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+  const { locale: raw } = await params;
+  const locale = (LOCALES.includes(raw as Locale) ? raw : 'es') as Locale;
   const { sector, search } = await searchParams;
+
   const title = search
     ? `"${search}" Jobs — MatchPoint AI`
     : sector
     ? `${sector.charAt(0).toUpperCase() + sector.slice(1)} Jobs — MatchPoint AI`
     : 'Browse All Jobs — MatchPoint AI';
+
+  const qs = sector ? `?sector=${sector}` : '';
+
   return {
     title,
     description: 'AI-matched jobs across Technology, Finance, Healthcare, Engineering and more. Upload your CV and get scored against every role automatically.',
+    alternates: {
+      canonical: `${BASE}/${locale}/jobs${qs}`,
+      languages: Object.fromEntries(
+        LOCALES.map((l) => [l, `${BASE}/${l}/jobs${qs}`])
+      ),
+    },
   };
 }
 

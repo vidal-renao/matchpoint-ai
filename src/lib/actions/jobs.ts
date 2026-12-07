@@ -106,6 +106,31 @@ export async function getJobById(id: string): Promise<JobWithSector | null> {
   return data as JobWithSector;
 }
 
+export async function getRelatedJobs(jobId: string, requiredSkills: string[], limit = 3): Promise<JobWithSector[]> {
+  const supabase = getSupabase();
+
+  // Find jobs sharing at least one skill tag, excluding the current job
+  const sectorKeys = SECTORS.map((s) => s.key);
+  const sector = requiredSkills.find((s) => sectorKeys.includes(s as SectorKey));
+
+  let query = supabase
+    .from('jobs')
+    .select('*')
+    .eq('status', 'active')
+    .is('deleted_at', null)
+    .neq('id', jobId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (sector) {
+    query = query.contains('required_skills', [sector]);
+  }
+
+  const { data, error } = await query;
+  if (error) { console.error('[getRelatedJobs]', error); return []; }
+  return (data ?? []) as JobWithSector[];
+}
+
 export async function getJobCountBySector(): Promise<Record<string, number>> {
   const supabase = getSupabase();
   const { data, error } = await supabase

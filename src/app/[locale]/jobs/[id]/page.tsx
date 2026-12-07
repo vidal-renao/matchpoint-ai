@@ -1,5 +1,5 @@
 import { Header } from '@/components/layout/Header';
-import { getJobById } from '@/lib/actions/jobs';
+import { getJobById, getRelatedJobs } from '@/lib/actions/jobs';
 import { createClient } from '@/lib/supabase/server';
 import { getCandidateByUserId } from '@/lib/actions/candidates';
 import { JobApplyButton } from '@/components/jobs/JobApplyButton';
@@ -7,20 +7,36 @@ import type { Locale } from '@/lib/i18n';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+const BASE = process.env.NEXT_PUBLIC_APP_URL ?? 'https://matchpoint.ai';
+const LOCALES = ['es', 'en', 'de', 'it'] as const;
+
 interface Props {
   params: Promise<{ locale: string; id: string }>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id } = await params;
+  const { locale: raw, id } = await params;
+  const locale = (LOCALES.includes(raw as Locale) ? raw : 'es') as Locale;
   const job = await getJobById(id);
   if (!job) return { title: 'Job not found — MatchPoint AI' };
+
+  const title = `${job.title} at ${job.company} — MatchPoint AI`;
+  const description = job.description.slice(0, 160);
+
   return {
-    title: `${job.title} at ${job.company} — MatchPoint AI`,
-    description: job.description.slice(0, 160),
+    title,
+    description,
     openGraph: {
       title: `${job.title} — ${job.company}`,
-      description: job.description.slice(0, 160),
+      description,
+      type: 'website',
+      url: `${BASE}/${locale}/jobs/${id}`,
+    },
+    alternates: {
+      canonical: `${BASE}/${locale}/jobs/${id}`,
+      languages: Object.fromEntries(
+        LOCALES.map((l) => [l, `${BASE}/${l}/jobs/${id}`])
+      ),
     },
   };
 }
@@ -32,14 +48,29 @@ const REMOTE_LABELS: Record<string, string> = {
   flexible: '🔄 Flexible',
 };
 
+// Maps our remote_policy to schema.org employmentType
+const EMPLOYMENT_TYPE: Record<string, string> = {
+  remote: 'TELECOMMUTE',
+  hybrid: 'FULL_TIME',
+  onsite: 'FULL_TIME',
+  flexible: 'FULL_TIME',
+};
+
 export default async function JobDetailPage({ params }: Props) {
   const { locale: raw, id } = await params;
-  const locale = ((['en', 'es', 'de', 'it'].includes(raw) ? raw : 'es')) as Locale;
+  const locale = (LOCALES.includes(raw as Locale) ? raw : 'es') as Locale;
 
-  const job = await getJobById(id);
+  const [job, relatedJobs] = await Promise.all([
+    getJobById(id),
+    // relatedJobs resolved after job, but we can't parallelize without job — OK: getJobById is fast
+    getJobById(id).then((j) =>
+      j ? getRelatedJobs(j.id, j.required_skills ?? [], 3) : []
+    ),
+  ]);
+
   if (!job) notFound();
 
-  // Resolve auth state (no redirect — public page)
+  // Auth state (no redirect — public page)
   let candidateId: string | null = null;
   let isLoggedIn = false;
   try {
@@ -56,39 +87,76 @@ export default async function JobDetailPage({ params }: Props) {
     ? `${job.salary_currency} ${Math.round(job.salary_min / 1000)}k${job.salary_max ? `–${Math.round(job.salary_max / 1000)}k` : '+'}`
     : null;
 
-  // JSON-LD structured data for Google Jobs
-  const jsonLd = {
+  const datePosted = job.created_at.split('T')[0];
+  // validThrough = 60 days after posting (Google Jobs best practice)
+  const validThrough = new Date(new Date(job.created_at).getTime() + 60 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .split('T')[0];
+
+  // JSON-LD: JobPosting (complete for Google Jobs)
+  const jobPostingLd = {
     '@context': 'https://schema.org',
     '@type': 'JobPosting',
+    identifier: { '@type': 'PropertyValue', name: 'MatchPoint AI', value: job.id },
     title: job.title,
     description: job.description,
-    hiringOrganization: { '@type': 'Organization', name: job.company },
-    jobLocation: job.location
+    datePosted,
+    validThrough,
+    employmentType: EMPLOYMENT_TYPE[job.remote_policy] ?? 'FULL_TIME',
+    hiringOrganization: {
+      '@type': 'Organization',
+      name: job.company,
+      sameAs: `${BASE}/${locale}/jobs?search=${encodeURIComponent(job.company)}`,
+    },
+    jobLocation: job.remote_policy === 'remote'
+      ? { '@type': 'Place', address: { '@type': 'PostalAddress', addressCountry: 'ES' } }
+      : job.location
       ? { '@type': 'Place', address: { '@type': 'PostalAddress', addressLocality: job.location } }
       : undefined,
-    employmentType: job.remote_policy === 'remote' ? 'TELECOMMUTE' : 'FULL_TIME',
-    datePosted: job.created_at.split('T')[0],
+    ...(job.remote_policy === 'remote' || job.remote_policy === 'hybrid'
+      ? { applicantLocationRequirements: { '@type': 'Country', name: 'Spain' },
+          jobLocationType: 'TELECOMMUTE' }
+      : {}),
+    ...(job.experience_years ? { experienceRequirements: `${job.experience_years}+ years of experience` } : {}),
     ...(job.salary_min ? {
       baseSalary: {
         '@type': 'MonetaryAmount',
-        currency: job.salary_currency,
-        value: { '@type': 'QuantitativeValue', minValue: job.salary_min, maxValue: job.salary_max ?? job.salary_min, unitText: 'YEAR' },
+        currency: job.salary_currency ?? 'EUR',
+        value: {
+          '@type': 'QuantitativeValue',
+          minValue: job.salary_min,
+          maxValue: job.salary_max ?? job.salary_min,
+          unitText: 'YEAR',
+        },
       },
     } : {}),
+    url: `${BASE}/${locale}/jobs/${job.id}`,
+  };
+
+  // JSON-LD: BreadcrumbList
+  const breadcrumbLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: `${BASE}/${locale}` },
+      { '@type': 'ListItem', position: 2, name: 'Jobs', item: `${BASE}/${locale}/jobs` },
+      { '@type': 'ListItem', position: 3, name: job.title, item: `${BASE}/${locale}/jobs/${job.id}` },
+    ],
   };
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jobPostingLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }} />
       <Header locale={locale} />
       <div className="relative min-h-screen bg-base text-text font-body antialiased">
         <div className="ambient-glow" />
         <div className="max-w-[900px] mx-auto px-6 pt-24 pb-20">
 
           {/* Breadcrumb */}
-          <nav className="flex items-center gap-2 text-xs text-text-dim mb-8">
+          <nav className="flex items-center gap-2 text-xs text-text-dim mb-8" aria-label="Breadcrumb">
             <a href={`/${locale}/jobs`} className="hover:text-text-muted transition-colors">Jobs</a>
-            <span>/</span>
+            <span aria-hidden>/</span>
             <span className="text-text-muted truncate">{job.title}</span>
           </nav>
 
@@ -155,9 +223,37 @@ export default async function JobDetailPage({ params }: Props) {
 
               {/* Culture */}
               {job.company_culture && (
-                <div className="glass rounded-2xl p-8">
+                <div className="glass rounded-2xl p-8 mb-6">
                   <h2 className="font-display text-lg font-normal mb-3">Company culture</h2>
                   <p className="text-sm text-text-muted leading-relaxed">{job.company_culture}</p>
+                </div>
+              )}
+
+              {/* Related jobs */}
+              {relatedJobs.length > 0 && (
+                <div className="glass rounded-2xl p-6">
+                  <h2 className="font-display text-base font-normal mb-4 text-text-muted">Similar roles</h2>
+                  <div className="flex flex-col gap-2">
+                    {relatedJobs.map((rj) => (
+                      <a
+                        key={rj.id}
+                        href={`/${locale}/jobs/${rj.id}`}
+                        className="flex items-center justify-between py-2.5 px-3 rounded-xl hover:bg-surface-raised transition-colors group"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm text-text group-hover:text-accent transition-colors truncate">{rj.title}</p>
+                          <p className="text-xs text-text-dim truncate">{rj.company}{rj.location ? ` · ${rj.location}` : ''}</p>
+                        </div>
+                        <span className="text-text-dim group-hover:text-accent transition-colors ml-3 text-xs shrink-0">→</span>
+                      </a>
+                    ))}
+                  </div>
+                  <a
+                    href={`/${locale}/jobs`}
+                    className="block text-center text-xs text-text-dim hover:text-text-muted transition-colors mt-3 pt-3 border-t border-border-subtle"
+                  >
+                    Browse all jobs →
+                  </a>
                 </div>
               )}
             </div>
@@ -198,16 +294,14 @@ export default async function JobDetailPage({ params }: Props) {
                       {new Date(job.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                     </span>
                   </div>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-text-dim">Valid until</span>
+                    <span className="text-text-muted">
+                      {new Date(validThrough).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                    </span>
+                  </div>
                 </div>
               </div>
-
-              {/* Similar jobs link */}
-              <a
-                href={`/${locale}/jobs`}
-                className="mt-3 block text-center text-xs text-text-dim hover:text-text-muted transition-colors py-3"
-              >
-                ← Browse more jobs
-              </a>
             </div>
           </div>
         </div>
