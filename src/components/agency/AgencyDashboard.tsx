@@ -76,6 +76,12 @@ export function AgencyDashboard({ agency, jobs, candidates, locale }: Props) {
         </div>
         <div className="flex items-center gap-2">
           <a
+            href={`/${locale}/agency/analytics`}
+            className="shrink-0 px-4 py-2.5 rounded-xl border border-border-subtle text-text-muted text-sm hover:text-text hover:bg-surface-raised transition-all"
+          >
+            Analytics
+          </a>
+          <a
             href={`/${locale}/agency/team`}
             className="shrink-0 px-4 py-2.5 rounded-xl border border-border-subtle text-text-muted text-sm hover:text-text hover:bg-surface-raised transition-all"
           >
