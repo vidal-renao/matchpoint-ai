@@ -145,3 +145,28 @@ Auditoría realizada por un subagente Opus 5.5 en solo lectura, con revisión de
 - `npx tsc --noEmit`: exit 0.
 
 **Decisiones para el propietario:** A-01, A-04, A-05, A-10, TOCTOU de la cuota, transferencias fuera de Suiza (CV a Anthropic, nombre a WhatsApp), y auditoría de Supabase real (`pg_policies` de storage y configuración de Confirm email).
+
+---
+
+## 9. Aplicación en Supabase (2026-12-07)
+
+Proyecto: `vidal-renao's Project` (`upuhppsbolpdpaighzfq`), compartido con otros subproyectos. Acciones realizadas por MCP con verificación posterior de solo lectura.
+
+| Paso | Resultado | Estado |
+|---|---|---|
+| Copia de respaldo `matchpoint_backup_20261207` (7 tablas) | Recuentos iguales al original: candidates 6, jobs 80, matches 27, applications 1, agencies 1, agency_members 1, notification_log 0 | **Verified** |
+| Comprobación de políticas `cv_upload_auth` / `cv_read_own` | No existen; el `drop` de la 007 no cambia nada | **Verified** |
+| Permiso de schema `matchpoint` | `authenticated` y `service_role` con USAGE; `anon` sin USAGE | **Verified** |
+| Migración 007 (`apply_migration`, `matchpoint_007_security_hardening`) | Aplicada sin error | **Verified** |
+| Políticas en `matchpoint` | candidates/matches/applications/agencies/agency_members por rol authenticated; `_deny_api_by_default` en notification_log | **Verified** |
+| RLS en las 8 tablas | Activo | **Verified** |
+| Permisos de tabla de `anon` en `matchpoint` | 0 | **Verified** |
+| Triggers de `audit_events` | Update/delete y truncate rechazados | **Verified** (existencia; el rechazo lo cubre el test RLS en local) |
+| Recuentos tras la migración | Sin cambios | **Verified** |
+| Bucket `matchpoint-cvs` | `public = false` | **Verified** |
+| Advisor de seguridad: `search_path` de `audit_events_reject_mutation` | Corregido (`pg_catalog, pg_temp`); también en repositorio | **Verified** |
+| Exposición del schema `matchpoint` en la API | **No aplicada.** La configuración de schemas expuestos no está en SQL (la lista no aparece en la configuración de `authenticator`) y no hay herramienta MCP para cambiarla. Hay que añadir `matchpoint` en Settings → API → Exposed schemas, sin sustituir la lista existente. | **Pending (acción del propietario)** |
+
+**Avisos del advisor que no son de MatchPoint:** SECURITY DEFINER ejecutables por `anon` o `authenticated` en `reservafacil`, `flowpilot`, `jobpilot` y `public.bill_*`; protección de contraseñas filtradas desactivada en Auth (ajuste del panel, afecta también a MatchPoint). Son de otros subproyectos o de configuración de Auth; no los he tocado.
+
+**Pendiente:** exposición del schema en la API; prueba de la API desde Vercel o un entorno con acceso a `supabase.co`; decisión sobre los 3 candidatos sin `user_id` (retención, P-05); revisión de transferencias fuera de Suiza. Borrar `matchpoint_backup_20261205` y `matchpoint_backup_20261207` cuando se confirme.

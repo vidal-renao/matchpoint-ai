@@ -7,7 +7,8 @@
 -- schema "matchpoint" (idempotent; skipped when already moved) and then applies
 -- the security fixes below against matchpoint.*. The Supabase project must list
 -- "matchpoint" under Settings -> API -> Exposed schemas.
--- Status: committed to the repository, NOT applied to any environment yet.
+-- Status: applied to the shared Supabase project (upuhppsbolpdpaighzfq) on 2026-12-07
+-- via migration name matchpoint_007_security_hardening. Local test DB: 001-007.
 --
 -- Fixes addressed (see docs/qa/AUDIT-2026-12-05.md):
 --   F-03  Anonymous CV rows were readable with the public anon key.
@@ -165,6 +166,7 @@ grant select, insert on matchpoint.audit_events to service_role;
 create or replace function matchpoint.audit_events_reject_mutation()
 returns trigger
 language plpgsql
+set search_path = pg_catalog, pg_temp
 as $$
 begin
   raise exception 'audit_events is append-only: % is not allowed', tg_op;

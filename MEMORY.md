@@ -51,8 +51,13 @@ Comandos de referencia:
 - P-06: base jurídica nDSG para compartir datos con agencias. No se declara cumplimiento.
 - P-07: coste de re-ejecución del matching.
 
+## Estado en Supabase (2026-12-07)
+- Proyecto `upuhppsbolpdpaighzfq`: migración 007 aplicada (`matchpoint_007_security_hardening`). Tablas en schema `matchpoint`. Copias de respaldo en `matchpoint_backup_20261205` y `matchpoint_backup_20261207`.
+- **Pendiente:** añadir `matchpoint` en Settings → API → Exposed schemas (no se puede hacer desde MCP). Sin eso, la app no accede a las tablas.
+- Detalle en `docs/qa/PHASE-1-QA.md` §9.
+
 ## Siguiente paso
-1. Decidir si se aplica la migración 007 a Supabase (P-01), con revisión de `user_id IS NULL`, `pg_policies` de storage y Confirm email.
+1. Añadir `matchpoint` en Exposed schemas del proyecto (acción del propietario) y probar la API desde un entorno con acceso.
 2. Responder las decisiones abiertas de auditoría (sección anterior).
 3. E2E con Playwright y contratos reales (P-08), solo con autorización de credenciales.
 4. Gate 0 y Gate 1 antes de cualquier despliegue.
