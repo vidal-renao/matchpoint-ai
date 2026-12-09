@@ -119,7 +119,7 @@ export function AgencyPortal({ agency, jobs, locale }: Props) {
             href="/"
             className="text-xs text-text-dim hover:text-text-muted transition-colors"
           >
-            Powered by MatchPoint AI
+            Powered by MatchPoint AI · Vidal Ecosystem
           </a>
         </div>
       </footer>

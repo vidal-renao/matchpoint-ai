@@ -1,4 +1,5 @@
 import { SECTORS } from '@/lib/constants/jobs';
+import { APP_NAME, APP_VERSION, COPYRIGHT_OWNER } from '@/lib/version';
 
 interface FooterProps {
   locale: string;
@@ -62,10 +63,16 @@ export function Footer({ locale }: FooterProps) {
                   <circle cx="14" cy="14" r="4" fill="#050505" opacity="0.8" />
                 </svg>
               </div>
-              <span className="font-display text-[15px] text-text">MatchPoint AI</span>
+              <div>
+                <span className="font-display text-[15px] text-text">{APP_NAME}</span>
+                <span className="ml-2 text-[10px] text-text-dim font-mono align-middle">v{APP_VERSION}</span>
+              </div>
             </div>
-            <p className="text-xs text-text-dim leading-relaxed mb-4">
+            <p className="text-xs text-text-dim leading-relaxed mb-1">
               AI-powered talent matching for the modern job market. Connect candidates and companies through intelligent compatibility scoring.
+            </p>
+            <p className="text-[10px] text-text-dim mb-4">
+              A product of <span className="text-text-muted">{COPYRIGHT_OWNER}</span>
             </p>
             {/* Social icons */}
             <div className="flex items-center gap-2">
@@ -165,7 +172,7 @@ export function Footer({ locale }: FooterProps) {
             <span>Switzerland · Spain · Europe · Remote</span>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs text-text-dim">
-            <span>© {year} MatchPoint AI</span>
+            <span>© {year} {COPYRIGHT_OWNER} · {APP_NAME}</span>
             <span>·</span>
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-success inline-block" />
