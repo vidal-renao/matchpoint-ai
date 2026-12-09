@@ -6,6 +6,7 @@
 // Public-readable job listings with sector/search filtering
 // ============================================================================
 
+import { cache } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import type { Job } from '@/types/database';
 import { SECTORS } from '@/lib/constants/jobs';
@@ -93,18 +94,20 @@ export async function getFeaturedJobs(limit = 6): Promise<JobWithSector[]> {
   return (data ?? []) as JobWithSector[];
 }
 
-export async function getJobById(id: string): Promise<JobWithSector | null> {
+// cache() deduplicates repeated calls within the same request (e.g. generateMetadata + page render)
+export const getJobById = cache(async function getJobById(id: string): Promise<JobWithSector | null> {
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('jobs')
     .select('*')
     .eq('id', id)
     .eq('status', 'active')
+    .is('deleted_at', null)
     .single();
 
   if (error) { console.error('[getJobById]', error); return null; }
   return data as JobWithSector;
-}
+});
 
 export async function getRelatedJobs(jobId: string, requiredSkills: string[], limit = 3): Promise<JobWithSector[]> {
   const supabase = getSupabase();

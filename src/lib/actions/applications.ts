@@ -34,7 +34,19 @@ export async function applyToJob(
   matchId?: string
 ): Promise<ApplyResult> {
   try {
+    // Verify the caller owns this candidate profile
+    const sessionClient = await createServerClient();
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (!user) return { success: false, error: 'Not authenticated.' };
+
     const supabase = getSupabase();
+    const { data: candidate } = await supabase
+      .from('candidates')
+      .select('id')
+      .eq('id', candidateId)
+      .eq('user_id', user.id)
+      .single();
+    if (!candidate) return { success: false, error: 'Candidate not found.' };
 
     // Check for existing application
     const { data: existing } = await supabase
@@ -136,14 +148,34 @@ export async function updateApplicationStage(
   notes?: string
 ): Promise<UpdateStageResult> {
   try {
+    // Caller must be an agency member of the job that owns this application
+    const sessionClient = await createServerClient();
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (!user) return { success: false, error: 'Not authenticated.' };
+
     const supabase = getSupabase();
+
+    // Load application → job → agency, then verify caller is a member
+    const { data: app } = await supabase
+      .from('applications')
+      .select('id, job:jobs(agency_id)')
+      .eq('id', applicationId)
+      .single();
+
+    const agencyId = (app?.job as { agency_id?: string } | null)?.agency_id;
+    if (!agencyId) return { success: false, error: 'Application not found.' };
+
+    const { data: member } = await supabase
+      .from('agency_members')
+      .select('id')
+      .eq('agency_id', agencyId)
+      .eq('user_id', user.id)
+      .single();
+    if (!member) return { success: false, error: 'Not authorised.' };
+
     const { error } = await supabase
       .from('applications')
-      .update({
-        stage,
-        notes: notes ?? null,
-        stage_updated_at: new Date().toISOString(),
-      })
+      .update({ stage, notes: notes ?? null, stage_updated_at: new Date().toISOString() })
       .eq('id', applicationId);
 
     if (error) {

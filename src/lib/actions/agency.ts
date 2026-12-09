@@ -205,6 +205,31 @@ export async function postJobForAgency(
       .single();
 
     if (!member) return { success: false, error: 'Not a member of this agency.' };
+    if (member.role === 'viewer') return { success: false, error: 'Viewers cannot post jobs.' };
+
+    // Enforce subscription limits
+    const { data: agency } = await supabase
+      .from('agencies')
+      .select('subscription_status, active_jobs_limit')
+      .eq('id', agencyId)
+      .single();
+
+    if (agency && agency.subscription_status === 'canceled') {
+      return { success: false, error: 'Your subscription has been canceled. Please reactivate to post jobs.' };
+    }
+
+    if (agency?.active_jobs_limit != null) {
+      const { count: activeCount } = await supabase
+        .from('jobs')
+        .select('id', { count: 'exact', head: true })
+        .eq('agency_id', agencyId)
+        .eq('status', 'active')
+        .is('deleted_at', null);
+
+      if ((activeCount ?? 0) >= agency.active_jobs_limit) {
+        return { success: false, error: `You have reached your plan limit of ${agency.active_jobs_limit} active jobs. Archive a job or upgrade your plan.` };
+      }
+    }
 
     // Sector key as first element of required_skills
     const skills = payload.required_skills.filter(Boolean);
@@ -792,10 +817,12 @@ export async function removeMember(agencyId: string, memberId: string): Promise<
       .from('agency_members')
       .select('role')
       .eq('id', memberId)
+      .eq('agency_id', agencyId)   // prevent cross-agency removal
       .single();
-    if (target?.role === 'owner') return { success: false, error: 'Cannot remove the agency owner.' };
+    if (!target) return { success: false, error: 'Member not found in this agency.' };
+    if (target.role === 'owner') return { success: false, error: 'Cannot remove the agency owner.' };
 
-    await supabase.from('agency_members').delete().eq('id', memberId);
+    await supabase.from('agency_members').delete().eq('id', memberId).eq('agency_id', agencyId);
     return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
@@ -809,6 +836,23 @@ export async function cancelInvitation(invitationId: string): Promise<InviteResu
     if (!user) return { success: false, error: 'Not authenticated.' };
 
     const supabase = getSupabase();
+
+    // Verify caller is owner of the agency this invitation belongs to
+    const { data: invite } = await supabase
+      .from('agency_invitations')
+      .select('agency_id')
+      .eq('id', invitationId)
+      .single();
+    if (!invite) return { success: false, error: 'Invitation not found.' };
+
+    const { data: member } = await supabase
+      .from('agency_members')
+      .select('role')
+      .eq('agency_id', invite.agency_id)
+      .eq('user_id', user.id)
+      .single();
+    if (!member || member.role !== 'owner') return { success: false, error: 'Only owners can cancel invitations.' };
+
     await supabase.from('agency_invitations').delete().eq('id', invitationId);
     return { success: true };
   } catch (err) {

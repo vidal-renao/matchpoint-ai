@@ -60,15 +60,11 @@ export default async function JobDetailPage({ params }: Props) {
   const { locale: raw, id } = await params;
   const locale = (LOCALES.includes(raw as Locale) ? raw : 'es') as Locale;
 
-  const [job, relatedJobs] = await Promise.all([
-    getJobById(id),
-    // relatedJobs resolved after job, but we can't parallelize without job — OK: getJobById is fast
-    getJobById(id).then((j) =>
-      j ? getRelatedJobs(j.id, j.required_skills ?? [], 3) : []
-    ),
-  ]);
-
+  // getJobById is wrapped in React.cache — the second call in generateMetadata is free
+  const job = await getJobById(id);
   if (!job) notFound();
+
+  const relatedJobs = await getRelatedJobs(job.id, job.required_skills ?? [], 3);
 
   // Auth state (no redirect — public page)
   let candidateId: string | null = null;

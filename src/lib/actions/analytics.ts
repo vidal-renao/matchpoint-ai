@@ -105,14 +105,14 @@ export async function getAgencyAnalytics(agencyId: string): Promise<AgencyAnalyt
     ? Math.round((hired / matches.length) * 100)
     : 0;
 
-  const { data: activeJobsRes } = await supabase
+  const { count: activeJobsCount } = await supabase
     .from('jobs')
     .select('id', { count: 'exact', head: true })
     .eq('agency_id', agencyId)
     .eq('status', 'active')
     .is('deleted_at', null);
 
-  const activeJobs = (activeJobsRes as unknown as { count: number } | null)?.count ?? 0;
+  const activeJobs = activeJobsCount ?? 0;
 
   const kpis: AnalyticsKpis = {
     activeJobs,

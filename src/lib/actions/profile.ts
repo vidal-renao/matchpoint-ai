@@ -95,6 +95,20 @@ export async function enhanceProfileWithAI(
   if (!freeText.trim()) return { success: false, error: 'No text provided.' };
 
   try {
+    // Verify the caller owns this candidate profile
+    const sessionClient = await createServerClient();
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (!user) return { success: false, error: 'Not authenticated.' };
+
+    const supabase = getSupabase();
+    const { data: candidate } = await supabase
+      .from('candidates')
+      .select('id')
+      .eq('id', candidateId)
+      .eq('user_id', user.id)
+      .single();
+    if (!candidate) return { success: false, error: 'Candidate not found.' };
+
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) throw new Error('Missing ANTHROPIC_API_KEY');
 
@@ -121,7 +135,6 @@ ${freeText.slice(0, 3000)}`;
     const cv_structured: CvStructured = JSON.parse(clean);
 
     // Persist
-    const supabase = getSupabase();
     await supabase
       .from('candidates')
       .update({ cv_structured, updated_at: new Date().toISOString() })
