@@ -193,11 +193,12 @@ sql/006_fix_schema.sql           # Schema fixes (match_id, salary_period)
 sql/007_security_hardening.sql   # Moves tables to schema matchpoint, RLS tightening, private CV bucket, audit_events
 sql/008_stripe_billing.sql       # Stripe customer + subscription columns on agencies
 sql/009_team_invites.sql         # Agency team invitations (agency_invitations)
+sql/010_agencies_column_grants.sql # Restrict UPDATE on agencies to profile columns (NOT yet applied in Supabase)
 
 # Optional demo data: sql/003_seed_jobs_multisector.sql
 ```
 
-> The app uses the Postgres schema `matchpoint` (all clients pass `db.schema = 'matchpoint'`, see `src/lib/supabase/config.ts`). Migration 007 creates it and moves the tables out of `public`. Before the app works, add `matchpoint` under **Settings → API → Exposed schemas** in the Supabase dashboard. Migrations 008 and 009 are written against `matchpoint.*` and must run after 007.
+> The app uses the Postgres schema `matchpoint` (all clients pass `db.schema = 'matchpoint'`, see `src/lib/supabase/config.ts`). Migration 007 creates it and moves the tables out of `public`. Before the app works, add `matchpoint` under **Settings → API → Exposed schemas** in the Supabase dashboard. Migrations 008, 009 and 010 are written against `matchpoint.*` and must run after 007.
 >
 > `sql/schema.sql` is a legacy pre-hardening snapshot that creates tables in `public`. Do not use it on a project that already runs 007.
 
@@ -247,7 +248,7 @@ Change `NEXT_PUBLIC_APP_URL` to your production URL (e.g. `https://matchpoint.ai
 
 ### Quick checklist before going live
 
-- [ ] SQL migrations 001, 002, 004–009 applied in Supabase (in order; 007 moves tables to schema `matchpoint`)
+- [ ] SQL migrations 001, 002, 004–010 applied in Supabase (in order; 007 moves tables to schema `matchpoint`)
 - [ ] `matchpoint` listed under Settings → API → Exposed schemas
 - [ ] Supabase Auth → Email enabled + "Confirm email" configured
 - [ ] Supabase Storage bucket `cv-uploads` exists (created by migration 001)
@@ -318,7 +319,7 @@ matchpoint-ai/
 │   │   ├── notifications/whatsapp.ts # Twilio WhatsApp service
 │   │   └── supabase/                 # Browser + Server clients
 │   └── types/database.ts
-├── sql/                              # Ordered migration files (001–009)
+├── sql/                              # Ordered migration files (001–010)
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEPLOYMENT.md

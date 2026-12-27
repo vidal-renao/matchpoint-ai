@@ -1,6 +1,6 @@
 // ============================================================================
-// RLS and privilege tests for migration 008 (Stripe billing columns) and
-// migration 009 (agency_invitations). Runs against PostgreSQL with the
+// RLS and privilege tests for migration 008 (Stripe billing columns),
+// migration 009 (agency_invitations) and migration 010 (column-level UPDATE on agencies). Runs against PostgreSQL with the
 // Supabase shim (tests/db/supabase-shim.sql). Tests express the DESIRED
 // security posture.
 // ============================================================================
@@ -164,10 +164,66 @@ describe('agencies billing columns (migration 008)', () => {
     expect(r.denied === false && r.rows[0]?.subscription_status).toBe('active');
   });
 
-  // NOT included on purpose: tests asserting that an owner cannot UPDATE stripe_*,
-  // subscription_status, current_period_end, plan or active_jobs_limit. They currently
-  // FAIL (agency_owners_can_update + table-level UPDATE grant allow it); they are to be
-  // added together with a fix migration (010) that restricts column-level UPDATE.
+  const WRITES: [string, string, unknown][] = [
+    ['stripe_customer_id', `stripe_customer_id = 'cus_HACK'`, 'cus_A'],
+    ['stripe_subscription_id', `stripe_subscription_id = 'sub_HACK'`, 'sub_A'],
+    ['subscription_status', `subscription_status = 'canceled'`, 'active'],
+    ['current_period_end', `current_period_end = now() + interval '10 years'`, null],
+  ];
+  for (const [col, assignment, original] of WRITES) {
+    it(`an owner cannot UPDATE ${col} (plan escalation without webhook)`, async () => {
+      const r = await runAs('authenticated', OWNER_A, `update matchpoint.agencies set ${assignment} where id = $1`, [AG_A]);
+      expect(noAccess(r)).toBe(true);
+      const check = await admin.query(`select ${col} as v from matchpoint.agencies where id = $1`, [AG_A]);
+      expect(check.rows[0].v).toBe(original);
+    });
+  }
+
+  it('an owner cannot UPDATE plan or active_jobs_limit', async () => {
+    const r = await runAs('authenticated', OWNER_A, `update matchpoint.agencies set plan = 'enterprise', active_jobs_limit = 100000 where id = $1`, [AG_A]);
+    expect(noAccess(r)).toBe(true);
+  });
+
+  it('an owner cannot UPDATE slug, owner_email, status or trial_ends_at', async () => {
+    for (const set of [`slug = 'hijack'`, `owner_email = 'x@t.local'`, `status = 'active'`, `trial_ends_at = now()`]) {
+      const r = await runAs('authenticated', OWNER_A, `update matchpoint.agencies set ${set} where id = $1`, [AG_A]);
+      expect(noAccess(r)).toBe(true);
+    }
+  });
+
+  it('an owner CAN update the editable profile columns (positive control)', async () => {
+    const r = await runAs('authenticated', OWNER_A, `update matchpoint.agencies set name = 'New name', website = 'https://x.local', description = 'd', updated_at = now() where id = $1 returning name`, [AG_A]);
+    expect(r.denied).toBe(false);
+    expect(r.denied === false && r.rowCount).toBe(1);
+    expect(r.denied === false && r.rows[0]?.name).toBe('New name');
+  });
+
+  it('an owner of agency B cannot update the profile of agency A', async () => {
+    const r = await runAs('authenticated', OWNER_B, `update matchpoint.agencies set name = 'Pwned' where id = $1`, [AG_A]);
+    expect(noAccess(r)).toBe(true);
+  });
+
+  it('a recruiter or viewer cannot update any agency column', async () => {
+    for (const uid of [RECRUITER_A, VIEWER_A]) {
+      for (const set of [`name = 'x'`, `website = 'x'`, `description = 'x'`, `updated_at = now()`, `plan = 'enterprise'`]) {
+        const r = await runAs('authenticated', uid, `update matchpoint.agencies set ${set} where id = $1`, [AG_A]);
+        expect(noAccess(r)).toBe(true);
+      }
+    }
+    const check = await admin.query('select name, plan from matchpoint.agencies where id = $1', [AG_A]);
+    expect(check.rows[0].name).toBe('Billing A');
+    expect(check.rows[0].plan).toBe('starter');
+  });
+
+  it('anon cannot update agencies', async () => {
+    expect(noAccess(await runAs('anon', null, `update matchpoint.agencies set name = 'x' where id = $1`, [AG_A]))).toBe(true);
+  });
+
+  it('service_role can write plan and active_jobs_limit', async () => {
+    const r = await runAs('service_role', null, `update matchpoint.agencies set plan = 'growth', active_jobs_limit = 50 where id = $1 returning id`, [AG_A]);
+    expect(r.denied).toBe(false);
+    expect(r.denied === false && r.rowCount).toBe(1);
+  });
 
   it('service_role can write the billing columns', async () => {
     const r = await runAs('service_role', null, `update matchpoint.agencies set stripe_customer_id = 'cus_NEW', subscription_status = 'past_due', current_period_end = now() where id = $1 returning id`, [AG_A]);

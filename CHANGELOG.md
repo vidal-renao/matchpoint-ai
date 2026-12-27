@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased] — Migration 010: agencies column grants
+
+- Fixes: an agency owner could UPDATE `plan`, `active_jobs_limit`, `subscription_status`, `current_period_end`, `stripe_customer_id`, `stripe_subscription_id` (plus `slug`, `owner_email`, `status`, `trial_ends_at`) from the browser, because policy `agency_owners_can_update` is row-only and `authenticated` had a table-level UPDATE grant.
+- `sql/010_agencies_column_grants.sql` revokes table-level UPDATE and grants UPDATE only on `name, website, description, updated_at`. Service role (Stripe webhook, server actions) is unaffected.
+- Tests: 5 previously failing UPDATE-denial cases added to `tests/db/rls-billing-invites.test.ts` plus positive and negative role cases.
+- NOT applied to any Supabase project yet.
+
+---
+
 ## [Unreleased] — Phase 1: MVP security (2026-12-05)
 Spec and plan approved by the owner. Evidence: [docs/qa/PHASE-1-QA.md](docs/qa/PHASE-1-QA.md).
 
