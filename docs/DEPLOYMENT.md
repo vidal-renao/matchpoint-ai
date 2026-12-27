@@ -48,6 +48,8 @@ sql/004_indeed_jobs.sql
 sql/005_agencies.sql
 sql/006_fix_schema.sql
 sql/007_security_hardening.sql      # Moves tables to schema matchpoint, RLS tightening, private bucket, audit_events
+sql/008_stripe_billing.sql          # Stripe columns on matchpoint.agencies (after 007)
+sql/009_team_invites.sql            # matchpoint.agency_invitations (after 008)
 ```
 
 Run 007 in a **test project first**. Before running it on a database with data, check

@@ -9,6 +9,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js_16-black?logo=next.js)](https://nextjs.org)
 [![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com)
 [![Claude AI](https://img.shields.io/badge/Claude_Sonnet_4.6-D97706?logo=anthropic&logoColor=white)](https://anthropic.com)
+[![Stripe](https://img.shields.io/badge/Stripe-635BFF?logo=stripe&logoColor=white)](https://stripe.com)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://typescriptlang.org)
 [![Vercel](https://img.shields.io/badge/Deployed_on_Vercel-black?logo=vercel)](https://vercel.com)
 
@@ -22,7 +23,7 @@
 
 MatchPoint AI is a recruitment portfolio prototype exploring CV extraction, job matching and application tracking.
 
-**Status:** development prototype. The roadmap below distinguishes completed work from planned agency onboarding, employer posting and billing. No current public demo is linked.
+**Status:** development prototype. The roadmap below distinguishes completed work from planned integrations. Billing and agency features have not been validated end to end against a live Stripe account. No current public demo is linked.
 
 Match scores are model-generated workflow signals, not validated probabilities of hiring success or candidate suitability. Recruitment decisions require human assessment. Integration behavior depends on configured providers and the deployed environment.
 
@@ -49,17 +50,17 @@ CV upload → Structured profile → Job match explanation → Human review
 - **WhatsApp deep link** — contact a candidate directly from the dashboard with a pre-filled message
 - **Ready to Sign** — update application stage to `offer_sent` in one click
 - **AI verdict + score breakdown** — Hard Skills, Experience, Culture, Logistics bars per candidate
-- **Agency isolation groundwork** — schema and RLS work; onboarding and workspace UI remain on the roadmap
-
-### Planned Employer Features
-- Self-serve job posting — no engineering needed
-- Branded candidate portal — white-label ready
-- Pricing tiers — Starter €149/mo · Growth €399/mo · Enterprise custom
+- **Agency workspaces** — each agency sees only its own jobs and candidates (membership checks in server actions plus RLS)
+- **Self-serve job posting** — post, edit and archive jobs without engineering, within plan limits
+- **Team invitations** — owners invite recruiters and viewers by email; invitations are bound to the invited address
+- **Agency analytics** — KPIs, score distribution, pipeline funnel and top jobs
+- **White-label portal** — public `/portal/[slug]` page per agency
+- **Stripe billing** — Starter €199/mo · Growth €599/mo · Enterprise custom (Checkout, Billing Portal, webhooks)
 
 ### Platform
 - **Multi-sector job board** — Technology, Finance, Healthcare, Engineering, Legal, Marketing, Construction, Education, Hospitality, Logistics
 - **Job data examples** — Swiss market job records; ongoing live Indeed synchronization remains on the roadmap
-- **i18n** — Spanish · English · German
+- **i18n** — Spanish · English · German · Italian
 - **SEO-ready** — JSON-LD JobPosting schema, sitemap, robots.txt
 - **JobPosting structured data** — included on job detail pages; search inclusion is not guaranteed
 
@@ -74,6 +75,7 @@ CV upload → Structured profile → Job match explanation → Human review
 | **Database** | Supabase (PostgreSQL + Row Level Security) |
 | **Auth** | Supabase Auth (cookie-based via `@supabase/ssr`) |
 | **Storage** | Supabase Storage (CV files) |
+| **Payments** | Stripe (Checkout + Billing Portal + Webhooks) |
 | **Email** | Resend SDK |
 | **WhatsApp** | Twilio REST API |
 | **Styling** | Tailwind CSS v4 (custom design tokens) |
@@ -92,59 +94,26 @@ CV upload → Structured profile → Job match explanation → Human review
 │  ┌─────────────┐  ┌──────────────┐  ┌──────────────────┐  │
 │  │  Candidate  │  │  Job Board   │  │  Agency Portal   │  │
 │  │  Portal     │  │  /jobs       │  │  /agency/*       │  │
-│  │  /upload    │  │  /jobs/[id]  │  │  (multi-tenant)  │  │
-│  │  /profile   │  │  /employer   │  │                  │  │
+│  │  /upload    │  │  /jobs/[id]  │  │  /portal/[slug]  │  │
+│  │  /profile   │  │  /employer   │  │  (white-label)   │  │
 │  │  /matches   │  │              │  │                  │  │
 │  │  /apps      │  │              │  │                  │  │
 │  └──────┬──────┘  └──────┬───────┘  └────────┬─────────┘  │
-│         │                │                   │             │
 │         └────────────────┴───────────────────┘             │
 │                          │                                  │
 │              Server Actions ('use server')                  │
-│    candidates · matching · jobs · applications · admin     │
+│    candidates · matching · jobs · applications · agency    │
+│    billing (Stripe checkout + webhooks)                    │
 └──────────────────────────┬──────────────────────────────────┘
                            │
-        ┌──────────────────┼──────────────────┐
-        │                  │                  │
-   ┌────▼─────┐    ┌───────▼──────┐   ┌──────▼──────┐
-   │ Supabase │    │   Anthropic  │   │   Twilio /  │
-   │ Postgres │    │  Claude API  │   │   Resend    │
-   │ + Auth   │    │  (matching + │   │  (alerts)   │
-   │ + Storage│    │   extraction)│   │             │
-   └──────────┘    └──────────────┘   └─────────────┘
-```
-
-### AI Matching Engine
-
-```
-CV File (PDF / image)
-        │
-        ▼
-Claude Sonnet 4.6 — Phase 1: Basic Extraction
-  → full_name, email, phone, top_skills, confidence_score
-        │
-        ▼
-Claude Sonnet 4.6 — Phase 2: Deep Structured Extraction
-  → experience[], education[], languages[], certifications[], summary
-        │
-        ▼
-For each active job in the database:
-  Claude Sonnet 4.6 — 4-Dimension Scoring
-  ├── Hard Skills Score    (0–100) — tech match, required tools
-  ├── Experience Score     (0–100) — years, seniority, industry
-  ├── Culture Fit Score    (0–100) — values, work style, team size
-  └── Logistics Score      (0–100) — location, salary, remote policy
-         │
-         ▼
-  overall_score = weighted average of 4 dimensions
-  recommendation: strong_match | good_match | partial_match | poor_match
-         │
-         ▼
-  if overall_score ≥ 90:
-    ├── Send branded email via Resend
-    ├── Send WhatsApp alert to admin via Twilio
-    ├── Stamp candidate.tags[] with 'ready_for_hire'
-    └── Insert into notification_log (prevents duplicate alerts)
+     ┌─────────────────────┼──────────────────────┐
+     │                     │                      │
+┌────▼─────┐    ┌──────────▼─────┐   ┌────────────▼───┐
+│ Supabase │    │   Anthropic    │   │ Stripe + Twilio │
+│ Postgres │    │  Claude API    │   │ + Resend        │
+│ + Auth   │    │  (matching +   │   │ (payments +     │
+│ + Storage│    │   extraction)  │   │  alerts)        │
+└──────────┘    └────────────────┘   └────────────────┘
 ```
 
 ---
@@ -156,6 +125,7 @@ For each active job in the database:
 - Node.js ≥ 20.9 (required by Next.js 16)
 - A [Supabase](https://supabase.com) project (free tier works)
 - An [Anthropic](https://console.anthropic.com) API key
+- A [Stripe](https://stripe.com) account (test mode for development)
 - (Optional) [Resend](https://resend.com) for email notifications
 - (Optional) [Twilio](https://twilio.com) for WhatsApp alerts
 
@@ -171,7 +141,6 @@ npm install
 
 ```bash
 cp .env.example .env.local
-# then fill in your keys
 ```
 
 ```env
@@ -187,11 +156,18 @@ ANTHROPIC_API_KEY=sk-ant-...
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 NEXT_PUBLIC_DEFAULT_LOCALE=es
 
-# Email (optional — high-score match notifications)
+# Stripe
+STRIPE_SECRET_KEY=sk_test_...
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_STARTER_PRICE_ID=price_...
+STRIPE_GROWTH_PRICE_ID=price_...
+
+# Email (optional)
 RESEND_API_KEY=re_...
 RESEND_FROM_EMAIL=noreply@yourdomain.com
 
-# WhatsApp (optional — recruiter alerts via Twilio)
+# WhatsApp (optional)
 TWILIO_ACCOUNT_SID=AC...
 TWILIO_AUTH_TOKEN=...
 TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
@@ -206,7 +182,7 @@ NEXT_PUBLIC_ADMIN_EMAILS=admin@yourdomain.com
 
 ### 3. Database setup
 
-Run the SQL migration files **in order** in your Supabase SQL Editor:
+Run the migrations in order in the Supabase SQL Editor:
 
 ```bash
 sql/001_initial_schema.sql       # Core tables, RLS policies, storage bucket
@@ -215,18 +191,73 @@ sql/004_indeed_jobs.sql          # Real Swiss market jobs + apply_url column
 sql/005_agencies.sql             # Multi-tenant agency workspaces
 sql/006_fix_schema.sql           # Schema fixes (match_id, salary_period)
 sql/007_security_hardening.sql   # Moves tables to schema matchpoint, RLS tightening, private CV bucket, audit_events
+sql/008_stripe_billing.sql       # Stripe customer + subscription columns on agencies
+sql/009_team_invites.sql         # Agency team invitations (agency_invitations)
 
 # Optional demo data: sql/003_seed_jobs_multisector.sql
 ```
 
-> The app uses the Postgres schema `matchpoint` (all clients pass `db.schema = 'matchpoint'`, see `src/lib/supabase/config.ts`). Migration 007 creates it and moves the tables out of `public`. Before the app works, add `matchpoint` under **Settings → API → Exposed schemas** in the Supabase dashboard.
+> The app uses the Postgres schema `matchpoint` (all clients pass `db.schema = 'matchpoint'`, see `src/lib/supabase/config.ts`). Migration 007 creates it and moves the tables out of `public`. Before the app works, add `matchpoint` under **Settings → API → Exposed schemas** in the Supabase dashboard. Migrations 008 and 009 are written against `matchpoint.*` and must run after 007.
+>
+> `sql/schema.sql` is a legacy pre-hardening snapshot that creates tables in `public`. Do not use it on a project that already runs 007.
 
-### 4. Run locally
+### 4. Create Stripe products
+
+In [Stripe Dashboard → Products](https://dashboard.stripe.com/products), create two recurring prices:
+
+| Product | Price | Billing | Copy the `price_...` ID into |
+|---|---|---|---|
+| **MatchPoint Starter** | €199 / month | Recurring | `STRIPE_STARTER_PRICE_ID` |
+| **MatchPoint Growth** | €599 / month | Recurring | `STRIPE_GROWTH_PRICE_ID` |
+
+### 5. Configure Stripe webhook (local dev)
+
+```bash
+npm install -g stripe     # or: brew install stripe/stripe-cli/stripe
+stripe login
+stripe listen --forward-to localhost:3000/api/webhooks/stripe
+# Copy the whsec_... secret shown → paste into STRIPE_WEBHOOK_SECRET
+```
+
+**Production webhook** (Vercel): add `https://yourdomain.com/api/webhooks/stripe` in
+[Stripe Dashboard → Webhooks](https://dashboard.stripe.com/webhooks). Enable events:
+`checkout.session.completed`, `customer.subscription.updated`,
+`customer.subscription.deleted`, `invoice.payment_failed`.
+
+### 6. Run locally
 
 ```bash
 npm run dev
-# → http://localhost:3000
+# → http://localhost:3000/es
 ```
+
+---
+
+## Deploy to Vercel
+
+```bash
+npm i -g vercel
+vercel                   # follow the prompts; framework auto-detected
+```
+
+Then add all variables from `.env.example` in
+[Vercel Dashboard → Settings → Environment Variables](https://vercel.com/dashboard).
+
+Change `NEXT_PUBLIC_APP_URL` to your production URL (e.g. `https://matchpoint.ai`).
+
+### Quick checklist before going live
+
+- [ ] SQL migrations 001, 002, 004–009 applied in Supabase (in order; 007 moves tables to schema `matchpoint`)
+- [ ] `matchpoint` listed under Settings → API → Exposed schemas
+- [ ] Supabase Auth → Email enabled + "Confirm email" configured
+- [ ] Supabase Storage bucket `cv-uploads` exists (created by migration 001)
+- [ ] Stripe products created, price IDs in env vars
+- [ ] Stripe production webhook pointing to `https://yourdomain.com/api/webhooks/stripe`
+- [ ] `NEXT_PUBLIC_APP_URL` set to the real domain
+- [ ] `ADMIN_EMAILS` set to your admin email(s)
+- [ ] `ANTHROPIC_API_KEY` valid and has balance
+- [ ] (Optional) Resend domain verified for email sending
+- [ ] (Optional) Twilio WhatsApp sandbox / production number configured
 
 ---
 
@@ -243,7 +274,17 @@ matchpoint-ai/
 │   │   │   ├── jobs/                 # Job listing + [id] detail page
 │   │   │   ├── employer/             # B2B landing with pricing
 │   │   │   ├── agency/               # Agency portal (multi-tenant)
+│   │   │   │   ├── page.tsx          # Dashboard
+│   │   │   │   ├── register/         # Onboarding
+│   │   │   │   ├── settings/         # Agency profile editor
+│   │   │   │   ├── billing/          # Stripe checkout + plan management
+│   │   │   │   └── jobs/
+│   │   │   │       ├── new/          # Post job form
+│   │   │   │       └── [id]/edit/    # Edit + archive job
+│   │   │   ├── portal/[slug]/        # White-label candidate portal
 │   │   │   └── admin/                # Recruiter dashboard (email-gated)
+│   │   ├── api/
+│   │   │   └── webhooks/stripe/      # Stripe webhook handler
 │   │   ├── robots.ts
 │   │   └── sitemap.ts
 │   ├── components/
@@ -252,23 +293,33 @@ matchpoint-ai/
 │   │   ├── jobs/                     # JobListRow, JobsList, JobFilters...
 │   │   ├── admin/                    # AdminDashboard
 │   │   └── agency/                   # Agency portal components
+│   │       ├── AgencyDashboard.tsx
+│   │       ├── AgencyRegisterForm.tsx
+│   │       ├── AgencyPostJobForm.tsx
+│   │       ├── AgencyJobEditForm.tsx
+│   │       ├── AgencySettingsForm.tsx
+│   │       ├── AgencyBilling.tsx
+│   │       └── AgencyPortal.tsx      # White-label portal
 │   ├── lib/
-│   │   ├── actions/                  # All Server Actions ('use server')
+│   │   ├── actions/
 │   │   │   ├── candidates.ts         # CV upload + extraction pipeline
 │   │   │   ├── matching.ts           # Claude scoring engine
 │   │   │   ├── jobs.ts               # Job listing queries
 │   │   │   ├── applications.ts       # Pipeline actions
 │   │   │   ├── admin.ts              # Elite candidate queries
 │   │   │   ├── profile.ts            # Profile edit + AI enhance
-│   │   │   └── agency.ts             # Multi-tenant agency actions
+│   │   │   ├── agency.ts             # Multi-tenant agency actions (workspace, jobs, team, portal)
+│   │   │   ├── billing.ts            # Stripe checkout + portal
+│   │   │   └── analytics.ts          # Agency analytics
+│   │   ├── stripe.ts                 # Stripe client + plan definitions
 │   │   ├── auth/ · matching/ · ai/ · audit/ · validations/ · security/
 │   │   ├── constants/jobs.ts         # SECTORS (plain module, no 'use server')
 │   │   ├── email/resend.ts           # Resend email service
 │   │   ├── notifications/whatsapp.ts # Twilio WhatsApp service
 │   │   └── supabase/                 # Browser + Server clients
-│   └── types/database.ts             # Single source of truth for all types
-├── sql/                              # Ordered migration files
-├── docs/                             # Extended documentation
+│   └── types/database.ts
+├── sql/                              # Ordered migration files (001–009)
+├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEPLOYMENT.md
 │   └── API.md
@@ -296,27 +347,30 @@ matchpoint-ai/
 ### ✅ Phase 2 — Job Board
 - [x] Multi-sector job board (10 sectors, 50+ real Swiss market jobs)
 - [x] Per-candidate AI match score on job listing rows
-- [x] Sector tab navigation (ictjobs.ch-style)
+- [x] Sector tab navigation
 - [x] SEO: JSON-LD JobPosting, sitemap.ts, robots.ts
 - [x] Google Jobs structured data on every detail page
-- [x] i18n — Spanish · English · German
+- [x] i18n — Spanish · English · German · Italian
 - [x] Employer B2B landing page with competitive pricing
 - [x] Admin portal with email whitelist guard
 
-### 🔄 Phase 3 — Multi-Tenant Agency SaaS
+### ✅ Phase 3 — Multi-Tenant Agency SaaS
 - [x] Agency database schema + RLS isolation
-- [ ] Agency onboarding + workspace creation
-- [ ] Self-serve job posting portal
-- [ ] Agency dashboard with candidate pipeline view
-- [ ] White-label candidate portal per agency
+- [x] Agency onboarding + workspace creation (`/agency/register`)
+- [x] Self-serve job posting portal (`/agency/jobs/new`)
+- [x] Job edit & archive (`/agency/jobs/[id]/edit`)
+- [x] Agency dashboard with candidate pipeline view
+- [x] Agency settings page (`/agency/settings`)
+- [x] White-label candidate portal (`/portal/[slug]`)
+- [x] Stripe billing — Checkout + Billing Portal + Webhooks
+- [x] Team member invitations (recruiter + viewer roles)
+- [x] Analytics dashboard per agency
 
 ### 📋 Phase 4 — Scale & Integrations
 - [ ] Indeed Publisher API — live job sync
 - [ ] ATS webhooks (Greenhouse, Lever, Teamtailor)
-- [ ] Stripe billing integration
 - [ ] Video interview scheduling
 - [ ] Mobile app (React Native)
-- [ ] Analytics dashboard for agencies
 
 ---
 
@@ -346,8 +400,6 @@ npm run build      # Next.js build — must succeed
 ## License
 
 No standalone LICENSE file is currently included. Contact the author for licensing information.
-
-Claude API usage is subject to [Anthropic's usage policies](https://www.anthropic.com/policies/usage).
 
 ---
 

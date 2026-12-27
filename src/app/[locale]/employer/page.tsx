@@ -131,7 +131,7 @@ export default async function EmployerPage({ params }: Props) {
           </p>
 
           <div className="flex items-center gap-4 flex-wrap justify-center">
-            <a href={`/${locale}/signup`}
+            <a href={`/${locale}/agency/register`}
               className="px-8 py-4 rounded-xl bg-accent text-base font-medium hover:bg-accent-hover transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] text-[15px]">
               Post your first job free
             </a>
@@ -269,7 +269,13 @@ export default async function EmployerPage({ params }: Props) {
                 </ul>
 
                 <a
-                  href={`/${locale}/signup`}
+                  href={
+                    plan.name === 'Enterprise'
+                      ? 'mailto:sales@matchpoint.ai'
+                      : plan.name === 'Growth'
+                      ? `/${locale}/agency/register?plan=growth`
+                      : `/${locale}/agency/register`
+                  }
                   className={`mt-auto w-full py-3.5 rounded-xl text-[15px] font-medium text-center transition-all ${
                     plan.highlight
                       ? 'bg-accent text-base hover:bg-accent-hover shadow-[0_0_24px_rgba(245,158,11,0.2)]'
@@ -292,7 +298,7 @@ export default async function EmployerPage({ params }: Props) {
             <p className="text-text-muted mb-8 leading-relaxed max-w-[420px] mx-auto">
               Post your first job free. No credit card. See AI-screened candidates in your inbox within 48 hours.
             </p>
-            <a href={`/${locale}/signup`}
+            <a href={`/${locale}/agency/register`}
               className="inline-flex items-center gap-2 px-10 py-4 rounded-xl bg-accent text-base font-medium hover:bg-accent-hover transition-all text-[15px]">
               Post a job free
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none">

@@ -8,6 +8,7 @@
 // and free-text search is sanitised before it reaches a PostgREST filter.
 // ============================================================================
 
+import { cache } from 'react';
 import { getServiceClient } from '@/lib/supabase/service';
 import { SECTORS } from '@/lib/constants/jobs';
 import { sanitizeSearchTerm, uuidSchema } from '@/lib/validations/common';
@@ -87,7 +88,8 @@ export async function getFeaturedJobs(limit = 6): Promise<JobWithSector[]> {
   return (data ?? []) as JobWithSector[];
 }
 
-export async function getJobById(id: string): Promise<JobWithSector | null> {
+// cache() deduplicates repeated calls within a request (generateMetadata + page render).
+export const getJobById = cache(async function getJobById(id: string): Promise<JobWithSector | null> {
   const parsed = uuidSchema.safeParse(id);
   if (!parsed.success) return null;
 
@@ -104,6 +106,33 @@ export async function getJobById(id: string): Promise<JobWithSector | null> {
     return null;
   }
   return (data as JobWithSector | null) ?? null;
+});
+
+export async function getRelatedJobs(jobId: string, requiredSkills: string[], limit = 3): Promise<JobWithSector[]> {
+  const parsedId = uuidSchema.safeParse(jobId);
+  if (!parsedId.success) return [];
+  const take = Math.min(Math.max(Math.trunc(limit) || 3, 1), 10);
+
+  // Jobs in the same sector (stored as the first element of required_skills).
+  const sector = requiredSkills.find((s) => SECTOR_KEYS.has(s));
+
+  let query = getServiceClient()
+    .from('jobs')
+    .select('*')
+    .eq('status', 'active')
+    .is('deleted_at', null)
+    .neq('id', parsedId.data)
+    .order('created_at', { ascending: false })
+    .limit(take);
+
+  if (sector) query = query.contains('required_skills', [sector]);
+
+  const { data, error } = await query;
+  if (error) {
+    console.error('[getRelatedJobs]', error.message);
+    return [];
+  }
+  return (data ?? []) as JobWithSector[];
 }
 
 export async function getJobCountBySector(): Promise<Record<string, number>> {

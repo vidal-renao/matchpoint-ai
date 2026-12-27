@@ -119,8 +119,10 @@ export interface Job {
   salary_min: number | null;
   salary_max: number | null;
   salary_currency: string;
+  salary_period: string | null;
   employer_email: string | null;
   apply_url: string | null;
+  agency_id: string | null;
   source: string;
   status: JobStatus;
   created_at: string;

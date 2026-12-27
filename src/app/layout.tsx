@@ -1,9 +1,14 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { APP_NAME, APP_VERSION, COPYRIGHT_OWNER } from '@/lib/version';
 
 export const metadata: Metadata = {
-  title: 'MatchPoint AI',
+  title: APP_NAME,
   description: 'AI-powered talent matching — find your perfect role',
+  generator: `${APP_NAME} v${APP_VERSION} · ${COPYRIGHT_OWNER}`,
+  applicationName: APP_NAME,
+  authors: [{ name: COPYRIGHT_OWNER }],
+  keywords: ['recruitment', 'AI matching', 'jobs', 'talent', 'CV scoring', 'MatchPoint'],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
