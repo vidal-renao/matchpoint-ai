@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased] — Migration 011: least-privilege grants
+
+- `sql/011_least_privilege_grants.sql`: revokes TRUNCATE/TRIGGER/REFERENCES from `authenticated` and `anon` on all `matchpoint` tables; INSERT/UPDATE/DELETE from `authenticated` on agency_members, applications, notification_log (and INSERT/DELETE on agencies; the 010 column-level UPDATE is kept); INSERT/UPDATE/DELETE on candidates, jobs, matches from both roles. Pins `search_path = pg_catalog, pg_temp` on `current_agency_ids` / `current_owned_agency_ids`; revokes EXECUTE on `audit_events_reject_mutation` from API roles; default privileges in the schema no longer grant to API roles.
+- Tests: `tests/db/rls-least-privilege.test.ts` (29 cases). NOT applied to any Supabase project yet.
+
+---
+
 ## [Unreleased] — Migration 010: agencies column grants
 
 - Fixes: an agency owner could UPDATE `plan`, `active_jobs_limit`, `subscription_status`, `current_period_end`, `stripe_customer_id`, `stripe_subscription_id` (plus `slug`, `owner_email`, `status`, `trial_ends_at`) from the browser, because policy `agency_owners_can_update` is row-only and `authenticated` had a table-level UPDATE grant.
