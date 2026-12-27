@@ -20,10 +20,10 @@
     "clsx": "^2.1.1",
     "framer-motion": "^12.6.3",
     "lucide-react": "^0.487.0",
-    "next": "^16.2.1",
+    "next": "^16.4.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "resend": "^6.9.4",
+    "resend": "^6.51.2",
     "stripe": "^23.2.0",
     "tailwind-merge": "^3.2.0",
     "zod": "^4.6.7"
