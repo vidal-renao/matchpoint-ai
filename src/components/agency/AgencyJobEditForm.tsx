@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { updateJob, archiveJob } from '@/lib/actions/agency';
+import { updateJob, archiveJob, type PostJobPayload } from '@/lib/actions/agency';
 import { SECTORS, SECTOR_SKILLS, SALARY_PERIODS } from '@/lib/constants/jobs';
 import type { Job } from '@/types/database';
 
@@ -62,8 +62,8 @@ export function AgencyJobEditForm({ job, locale }: Props) {
       experience_years: fd.get('experience_years') ? Number(fd.get('experience_years')) : null,
       salary_min:       fd.get('salary_min') ? Number(fd.get('salary_min')) : null,
       salary_max:       fd.get('salary_max') ? Number(fd.get('salary_max')) : null,
-      salary_currency:  (fd.get('salary_currency') as string) || 'EUR',
-      salary_period:    (fd.get('salary_period') as string) || 'annual',
+      salary_currency:  ((fd.get('salary_currency') as string) || 'EUR') as PostJobPayload['salary_currency'],
+      salary_period:    ((fd.get('salary_period') as string) || 'annual') as PostJobPayload['salary_period'],
       sector,
     };
 

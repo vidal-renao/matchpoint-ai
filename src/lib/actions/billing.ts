@@ -59,7 +59,8 @@ export async function createCheckoutSession(plan: PlanKey): Promise<CheckoutResu
 
     return { url: session.url };
   } catch (err) {
-    return { url: null, error: err instanceof Error ? err.message : 'Unknown error' };
+    console.error('[createCheckoutSession]', err instanceof Error ? err.message : err);
+    return { url: null, error: 'Could not start checkout. Please try again.' };
   }
 }
 
@@ -95,6 +96,7 @@ export async function createBillingPortalSession(): Promise<CheckoutResult> {
 
     return { url: portal.url };
   } catch (err) {
-    return { url: null, error: err instanceof Error ? err.message : 'Unknown error' };
+    console.error('[createBillingPortalSession]', err instanceof Error ? err.message : err);
+    return { url: null, error: 'Could not open the billing portal. Please try again.' };
   }
 }
