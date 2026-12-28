@@ -2,6 +2,7 @@
 
 import { getServiceClient } from '@/lib/supabase/service';
 import { getSessionUser } from '@/lib/auth/session';
+import { getPrimaryMembership } from '@/lib/agency/membership';
 import { stripe, PLANS, type PlanKey } from '@/lib/stripe';
 
 const getSupabase = getServiceClient;
@@ -17,14 +18,8 @@ export async function createCheckoutSession(plan: PlanKey): Promise<CheckoutResu
     if (!user) return { url: null, error: 'Not authenticated.' };
 
     const supabase = getSupabase();
-    const { data: member } = await supabase
-      .from('agency_members')
-      .select('agency_id, role')
-      .eq('user_id', user.id)
-      .eq('role', 'owner')
-      .limit(1)
-      .maybeSingle();
-    if (!member) return { url: null, error: 'Only agency owners can manage billing.' };
+    const member = await getPrimaryMembership(user.id);
+    if (member?.role !== 'owner') return { url: null, error: 'Only agency owners can manage billing.' };
 
     const { data: agency } = await supabase
       .from('agencies')
@@ -70,14 +65,8 @@ export async function createBillingPortalSession(): Promise<CheckoutResult> {
     if (!user) return { url: null, error: 'Not authenticated.' };
 
     const supabase = getSupabase();
-    const { data: member } = await supabase
-      .from('agency_members')
-      .select('agency_id, role')
-      .eq('user_id', user.id)
-      .eq('role', 'owner')
-      .limit(1)
-      .maybeSingle();
-    if (!member) return { url: null, error: 'Only agency owners can manage billing.' };
+    const member = await getPrimaryMembership(user.id);
+    if (member?.role !== 'owner') return { url: null, error: 'Only agency owners can manage billing.' };
 
     const { data: agency } = await supabase
       .from('agencies')

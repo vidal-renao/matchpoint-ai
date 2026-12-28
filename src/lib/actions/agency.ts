@@ -13,6 +13,7 @@ import { redirect } from 'next/navigation';
 import type { z } from 'zod';
 import { getServiceClient } from '@/lib/supabase/service';
 import { getSessionUser } from '@/lib/auth/session';
+import { getPrimaryMembership } from '@/lib/agency/membership';
 import { createAgencySchema, postJobSchema } from '@/lib/validations/agency';
 import { emailSchema, uuidSchema } from '@/lib/validations/common';
 import { escapeHtml, sanitizeSubject } from '@/lib/email/resend';
@@ -70,15 +71,10 @@ export async function getAgencyForUser(): Promise<AgencyWithRole | null> {
   const user = await getSessionUser();
   if (!user) return null;
 
-  const supabase = getServiceClient();
-  const { data: member } = await supabase
-    .from('agency_members')
-    .select('role, agency_id')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
+  const member = await getPrimaryMembership(user.id);
   if (!member) return null;
 
+  const supabase = getServiceClient();
   const { data: agency } = await supabase
     .from('agencies')
     .select('*')
