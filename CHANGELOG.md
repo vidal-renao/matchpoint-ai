@@ -5,7 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased] — Migration 011: least-privilege grants
+## [Unreleased] — Deterministic agency selection + migration 012
+
+- `src/lib/agency/membership.ts`: single place that picks a user's primary agency when they belong to several (owner > recruiter > viewer, then oldest membership, then agency_id). `getAgencyForUser` and the billing actions both use it, so billing acts on the agency the UI shows (and still requires the owner role). Previously `limit(1)` without ordering returned an arbitrary membership. Limit: there is no agency switcher in the UI yet.
+- `sql/012_agency_members_role_check.sql`: CHECK `role in ('owner','recruiter','viewer')` on `agency_members` (NOT VALID + VALIDATE, re-runnable). NOT applied to any Supabase project yet.
+- Tests: `tests/unit/agency-selection.test.ts`, `tests/db/agency-role-check.test.ts`.
+
+## Migration 011: least-privilege grants
 
 - `sql/011_least_privilege_grants.sql`: revokes TRUNCATE/TRIGGER/REFERENCES from `authenticated` and `anon` on all `matchpoint` tables; INSERT/UPDATE/DELETE from `authenticated` on agency_members, applications, notification_log (and INSERT/DELETE on agencies; the 010 column-level UPDATE is kept); INSERT/UPDATE/DELETE on candidates, jobs, matches from both roles. Pins `search_path = pg_catalog, pg_temp` on `current_agency_ids` / `current_owned_agency_ids`; revokes EXECUTE on `audit_events_reject_mutation` from API roles; default privileges in the schema no longer grant to API roles.
 - Tests: `tests/db/rls-least-privilege.test.ts` (29 cases). NOT applied to any Supabase project yet.

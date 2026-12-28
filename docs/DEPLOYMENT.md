@@ -52,6 +52,7 @@ sql/008_stripe_billing.sql          # Stripe columns on matchpoint.agencies (aft
 sql/009_team_invites.sql            # matchpoint.agency_invitations (after 008)
 sql/010_agencies_column_grants.sql  # Column-level UPDATE on matchpoint.agencies (after 009; NOT yet applied in Supabase)
 sql/011_least_privilege_grants.sql # Least-privilege grants, pinned search_path on helpers (after 010; NOT yet applied in Supabase)
+sql/012_agency_members_role_check.sql # CHECK on agency_members.role (after 011; NOT yet applied in Supabase)
 ```
 
 Run 007 in a **test project first**. Before running it on a database with data, check

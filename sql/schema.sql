@@ -356,7 +356,8 @@ CREATE TABLE IF NOT EXISTS agency_members (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   agency_id   UUID NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
   user_id     UUID NOT NULL,                           -- Supabase auth.users.id
-  role        TEXT NOT NULL DEFAULT 'recruiter',       -- owner | recruiter | viewer
+  role        TEXT NOT NULL DEFAULT 'recruiter'        -- owner | recruiter | viewer
+              CONSTRAINT agency_members_role_check CHECK (role IN ('owner', 'recruiter', 'viewer')),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(agency_id, user_id)
 );
